@@ -205,11 +205,56 @@ export async function extractFrame(file: File, timeSec: number): Promise<Blob> {
     try {
       const th = engine.threadArgs();
       const { code } = await engine.exec(ff, ['-hide_banner', '-nostats', ...th, '-ss', timeSec.toFixed(3), '-i', input.path, ...th, '-frames:v', '1', '-y', '/frame.png']);
-      if (code !== 0) throw new Error('No se pudo extraer el frame');
+      if (code !== 0) throw new Error('No se pudo extraer el cuadro');
       const data = await engine.readAndDelete(ff, '/frame.png');
       return new Blob([data], { type: 'image/png' });
     } finally {
       await input.unmount();
     }
   });
+}
+
+/**
+ * Convierte un video manteniendo sus medidas a los fps que exige el cliente (p. ej. 15 fps KFC).
+ * H.264 necesita medidas pares: se redondea (diferencia de 1 px, dentro de la tolerancia).
+ */
+export async function convertForClientFps(
+  file: File,
+  probe: MediaProbe | undefined,
+  size: { width: number; height: number },
+  fps: number,
+  onProgress: (fraction: number, label: string) => void,
+): Promise<OutputFile> {
+  const w = even(size.width);
+  const h = even(size.height);
+  const kbps = Math.round(Math.min(12000, Math.max(1500, (w * h * fps * 0.12) / 1000)));
+  const preset: Preset = {
+    id: 'client-fps',
+    name: `Cliente ${fps} fps`,
+    description: '',
+    builtIn: false,
+    width: w,
+    height: h,
+    fps,
+    videoCodec: 'h264',
+    container: 'mp4',
+    rateControl: 'vbr',
+    videoBitrateKbps: kbps,
+    h264Profile: 'main',
+    audioBitrateKbps: 192,
+    audioSampleRate: 48000,
+    loudnessTarget: -23,
+    fit: 'contain',
+    audioRequired: false,
+    allowStaticFrames: true,
+    allowedDurations: [],
+    durationToleranceSec: 0.2,
+    imageFormat: 'jpeg',
+    imageQuality: 90,
+  };
+  const out = await convertVideo(
+    { file, probe, options: { preset, rotation: 0, flipH: false, flipV: false, volumeDb: 0, audioMode: 'keep' }, speed: 'veryfast' },
+    onProgress,
+  );
+  return out;
 }

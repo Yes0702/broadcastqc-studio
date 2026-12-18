@@ -48,10 +48,10 @@ export function ConvertView() {
                     const p = { ...newCustomPreset(preset), name: `${base.name} (personalizado)` };
                     updatePresets([...presets, p]);
                     setState({ activePresetId: p.id, convertPreset: undefined });
-                    toast('Preset guardado.', 'ok');
+                    toast('Perfil guardado.', 'ok');
                   }}
                 >
-                  <Save className="h-3.5 w-3.5" /> Guardar preset
+                  <Save className="h-3.5 w-3.5" /> Guardar perfil
                 </button>
               </div>
             ) : (
@@ -203,7 +203,7 @@ export function ConvertView() {
               )}
             </>
           ) : (
-            <Empty icon={<Film className="h-10 w-10" />} title="Sin videos en cola" text="Agrega videos aquí o desde la pestaña QC. Se convertirán con códec, resolución, CFR, bitrate y audio del perfil." />
+            <Empty icon={<Film className="h-10 w-10" />} title="Sin videos en cola" text="Agrega videos aquí o desde la pestaña Control de calidad. Se convertirán con códec, resolución, CFR, bitrate y audio del perfil." />
           )}
         </Card>
       </div>

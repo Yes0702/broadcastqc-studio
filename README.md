@@ -4,6 +4,21 @@ Control de calidad (QC) y conversión de videos e imágenes **antes de programar
 
 > No se conecta con Broadsign: es el filtro previo. El flujo recomendado es **QC → (corregir/convertir) → QC del archivo final → programar**.
 
+## Dos modos de trabajo
+
+**Ejecutivos de cuenta → “Preparar y nombrar”.** Eligen el cliente, la fecha (se convierte sola en `AAMMDD`, p. ej. 18/12/2026 → `261218`) y la descripción. Arrastran las piezas y la app lee la medida real, propone la pantalla según las medidas registradas del cliente y arma el nombre:
+
+```
+261218_BOSI_20% CON ADDI SOLO HOY SANTA FE_(1153x769).jpg
+AAMMDD_CLIENTE_DESCRIPCIÓN PANTALLA_(ANCHOxALTO).ext
+```
+
+1920×1080 se marca `(HH)` y 1080×1920 `(VV)` si el cliente lo usa. Si el cliente exige fps (p. ej. KFC a 15 fps en takeovers), el video se marca y se puede pasar a 15 fps ahí mismo. Descargan un ZIP con la carpeta `AAMMDD_CLIENTE_CAMPAÑA`.
+
+**Programadores → “Validar entregas”.** Sueltan los archivos o el ZIP del ejecutivo. Se revisa la nomenclatura, que la fecha exista, que el cliente esté registrado, que la medida real coincida con la marcada (±5 px por defecto, ajustable), que coincida con la pantalla registrada y que respete los fps y duraciones del cliente. Se genera un informe y un ZIP corregido con los nombres sugeridos.
+
+**Clientes y pantallas.** Cada cliente guarda su código, sus pantallas con medidas, los fps obligatorios, las duraciones permitidas y las notas. La app “aprende” sola: cada entrega suma campañas y pantallas nuevas, y las pantallas más usadas se proponen primero. Los datos viven en el navegador; usa **Exportar/Importar** para que todo el equipo comparta las mismas medidas.
+
 ## Qué detecta
 
 | Área | Detección | Cómo |

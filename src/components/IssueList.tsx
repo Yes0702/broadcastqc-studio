@@ -46,7 +46,7 @@ export function IssueList({ issues, fps, activeId, onSelect }: { issues: QCIssue
                   </button>
                 )}
                 {i.fixable && (
-                  <span className="chip !text-emerald-300" title="La conversión con el preset lo corrige">
+                  <span className="chip !text-emerald-300" title="La conversión con el perfil lo corrige">
                     <Wrench className="h-3 w-3" /> corregible
                   </span>
                 )}

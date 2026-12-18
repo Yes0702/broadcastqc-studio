@@ -28,7 +28,7 @@ function Meta({ item }: { item: MediaItem }) {
       ['FPS', v?.fps ? `${v.fps}${item.qc?.vfr?.detected ? ' (VFR)' : ''}` : '—'],
       ['Códec', v ? `${v.codec}${v.profile ? ` ${v.profile}` : ''}` : '—'],
       ['Píxel', v?.pixFmt ?? '—'],
-      ['Bitrate', item.probe?.totalBitrateKbps ? `${(item.probe.totalBitrateKbps / 1000).toFixed(2)} Mbps` : '—'],
+      ['Tasa de bits', item.probe?.totalBitrateKbps ? `${(item.probe.totalBitrateKbps / 1000).toFixed(2)} Mbps` : '—'],
       ['Audio', a ? `${a.codec} ${a.sampleRate ? `${a.sampleRate / 1000}kHz` : ''} ${a.channels ?? ''}` : item.probe ? 'sin audio' : '—'],
       ['Sonoridad', item.qc?.audio?.integratedLufs !== undefined ? `${item.qc.audio.integratedLufs.toFixed(1)} LUFS` : '—'],
     );
@@ -83,7 +83,7 @@ function Detail({ item }: { item: MediaItem }) {
         )}
         <div className="mt-3 flex flex-wrap gap-2">
           <button type="button" className="btn-primary" disabled={busy} onClick={() => runQC(item.id, 'full')}>
-            <ScanSearch className="h-4 w-4" /> {item.qc ? 'Re-analizar' : 'Analizar QC completo'}
+            <ScanSearch className="h-4 w-4" /> {item.qc ? 'Re-analizar' : 'Análisis completo'}
           </button>
           {item.kind === 'video' && (
             <>
@@ -97,11 +97,11 @@ function Detail({ item }: { item: MediaItem }) {
                 onClick={async () => {
                   const t = player.current?.currentTime() ?? 0;
                   try {
-                    toast('Extrayendo frame en resolución completa…');
+                    toast('Extrayendo cuadro en resolución completa…');
                     const blob = await extractFrame(item.file, t);
                     downloadBlob(blob, `${safeBaseName(item.file.name)}_${t.toFixed(2)}s.png`);
                   } catch (err) {
-                    toast(err instanceof Error ? err.message : 'Error al extraer el frame', 'error');
+                    toast(err instanceof Error ? err.message : 'Error al extraer el cuadro', 'error');
                   }
                 }}
               >
@@ -222,7 +222,7 @@ export function QCView() {
             <Empty
               icon={<Gauge className="h-12 w-12" />}
               title="Carga material para revisar"
-              text="Detecta negros, congelados, frames colados, silencios, sonoridad, VFR, HDR, rotación, resolución, bitrate bajo, duración fuera de pauta y más, contra el destino seleccionado arriba."
+              text="Detecta negros, congelados, cuadros colados, silencios, sonoridad, VFR, HDR, rotación, resolución, tasa de bits baja, duración fuera de pauta y más, contra el destino seleccionado arriba."
             />
           </Card>
         )}

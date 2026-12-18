@@ -70,9 +70,9 @@ export function PresetForm({ value: p, onChange, multiThread, compact = false }:
       </Field>
 
       <div className="grid grid-cols-2 gap-3">
-        <Field label="Frame rate (CFR)">
+        <Field label="Cuadros por segundo (CFR)">
           <select className="input" value={p.fps} onChange={(e) => set('fps', num(e.target.value, 30))}>
-            {[23.976, 24, 25, 29.97, 30, 50, 59.94, 60].map((f) => (
+            {[15, 23.976, 24, 25, 29.97, 30, 50, 59.94, 60].map((f) => (
               <option key={f} value={f}>
                 {f} fps
               </option>
@@ -102,22 +102,22 @@ export function PresetForm({ value: p, onChange, multiThread, compact = false }:
         </Field>
         <Field label="Perfil H.264">
           <select className="input" value={p.h264Profile} onChange={(e) => set('h264Profile', e.target.value as Preset['h264Profile'])} disabled={p.videoCodec !== 'h264'}>
-            <option value="baseline">Baseline</option>
-            <option value="main">Main</option>
-            <option value="high">High</option>
+            <option value="baseline">Básico (Baseline)</option>
+            <option value="main">Principal (Main)</option>
+            <option value="high">Alto (High)</option>
           </select>
         </Field>
-        <Field label="Control de bitrate">
+        <Field label="Control de tasa de bits">
           <Segmented<RateControl>
             value={p.rateControl}
             options={[
-              { value: 'cbr', label: 'CBR' },
-              { value: 'vbr', label: 'VBR' },
+              { value: 'cbr', label: 'Constante (CBR)' },
+              { value: 'vbr', label: 'Variable (VBR)' },
             ]}
             onChange={(v) => set('rateControl', v)}
           />
         </Field>
-        <Field label="Bitrate video (kbps)">
+        <Field label="Tasa de bits de video (kbps)">
           <input className="input font-mono" type="number" min={200} step={100} value={p.videoBitrateKbps} onChange={(e) => set('videoBitrateKbps', Math.round(num(e.target.value, p.videoBitrateKbps)))} />
         </Field>
         <Field label="Audio (kbps)">

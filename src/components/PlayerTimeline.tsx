@@ -68,14 +68,14 @@ export const PlayerTimeline = forwardRef<PlayerHandle, Props>(function PlayerTim
         ) : activeIssue?.evidence ? (
           <img src={activeIssue.evidence} alt="Evidencia" className="h-full w-full object-contain" />
         ) : nearestFrame?.thumb ? (
-          <img src={nearestFrame.thumb} alt="Frame muestreado" className="h-full w-full object-contain" />
+          <img src={nearestFrame.thumb} alt="Cuadro muestreado" className="h-full w-full object-contain" />
         ) : (
           <div className="grid h-full place-items-center p-6 text-center text-xs text-slate-400">
-            El navegador no puede reproducir este códec (p. ej. ProRes/HEVC). Ejecuta el QC completo para ver frames y evidencias.
+            El navegador no puede reproducir este códec (p. ej. ProRes/HEVC). Ejecuta el análisis completo para ver cuadros y evidencias.
           </div>
         )}
         {!canPlay && item.kind === 'video' && (
-          <span className="absolute left-2 top-2 rounded bg-black/70 px-2 py-0.5 text-[10px] text-amber-300">Vista previa por frames (códec no reproducible en el navegador)</span>
+          <span className="absolute left-2 top-2 rounded bg-black/70 px-2 py-0.5 text-[10px] text-amber-300">Vista previa por cuadros (códec no reproducible en el navegador)</span>
         )}
         <span className="absolute bottom-2 right-2 rounded bg-black/70 px-2 py-0.5 font-mono text-[11px] text-cyan-200">{formatTimecode(time, fps)}</span>
       </div>

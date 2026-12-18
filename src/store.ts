@@ -10,8 +10,17 @@ import { engine } from './core/ffmpegEngine';
 import { isHeavyForDevice } from './core/device';
 import { sha256File } from './core/hash';
 import type { ReportOptions } from './core/report';
+import type { Client } from './core/naming';
+import { learn } from './core/naming';
+import { findClient, loadClients, loadTolerance, saveClients, saveTolerance } from './core/clients';
 
-export type Tab = 'qc' | 'convert' | 'images' | 'presets';
+export type Tab = 'naming' | 'validate' | 'qc' | 'convert' | 'images' | 'presets' | 'clients';
+export type Role = 'ejecutivo' | 'programador';
+
+export const ROLE_TABS: Record<Role, Tab[]> = {
+  ejecutivo: ['naming', 'qc', 'clients'],
+  programador: ['validate', 'qc', 'convert', 'images', 'presets', 'clients'],
+};
 
 export interface Toast {
   id: string;
@@ -20,7 +29,10 @@ export interface Toast {
 }
 
 export interface AppState {
+  role: Role;
   tab: Tab;
+  clients: Client[];
+  tolerancePx: number;
   items: MediaItem[];
   selectedId?: string;
   presets: Preset[];
@@ -47,6 +59,8 @@ export function kindOf(file: File): 'video' | 'image' | null {
 }
 
 const REPORT_KEY = 'bqc.report.v1';
+const ROLE_KEY = 'bqc.role.v1';
+const initialRole: Role = localStorage.getItem(ROLE_KEY) === 'programador' ? 'programador' : 'ejecutivo';
 const ACTIVE_KEY = 'bqc.activePreset.v1';
 
 function initialReport(): ReportOptions {
@@ -58,7 +72,10 @@ function initialReport(): ReportOptions {
 }
 
 let state: AppState = {
-  tab: 'qc',
+  role: initialRole,
+  tab: ROLE_TABS[initialRole][0],
+  clients: loadClients(),
+  tolerancePx: loadTolerance(),
   items: [],
   presets: loadPresets(),
   activePresetId: localStorage.getItem(ACTIVE_KEY) ?? 'broadcast-tv-hd',
@@ -128,6 +145,38 @@ const getItem = (id: string) => state.items.find((i) => i.id === id);
 
 export function setTab(tab: Tab): void {
   setState({ tab });
+}
+
+export function setRole(role: Role): void {
+  localStorage.setItem(ROLE_KEY, role);
+  setState((s) => ({ role, tab: ROLE_TABS[role].includes(s.tab) ? s.tab : ROLE_TABS[role][0] }));
+}
+
+export function setClients(clients: Client[]): void {
+  saveClients(clients);
+  setState({ clients });
+}
+
+export function upsertClient(client: Client): void {
+  const exists = state.clients.some((c) => c.id === client.id);
+  setClients(exists ? state.clients.map((c) => (c.id === client.id ? client : c)) : [...state.clients, client]);
+}
+
+export function deleteClient(id: string): void {
+  setClients(state.clients.filter((c) => c.id !== id));
+}
+
+export function setTolerance(px: number): void {
+  const v = Math.max(0, Math.min(50, Math.round(px)));
+  saveTolerance(v);
+  setState({ tolerancePx: v });
+}
+
+/** Aprende campaña y pantallas/medidas de una entrega del cliente. */
+export function learnFromDelivery(code: string, campaign: string | undefined, screens: { name: string; width: number; height: number }[]): void {
+  const c = findClient(state.clients, code);
+  if (!c) return;
+  upsertClient(learn(c, campaign, screens));
 }
 
 export function setActivePreset(id: string): void {

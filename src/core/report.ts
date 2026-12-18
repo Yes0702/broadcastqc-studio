@@ -78,7 +78,7 @@ export function textReport(items: MediaItem[], preset: Preset, opts: ReportOptio
     if (v) out.push(`Video: ${v.codec} ${v.profile ?? ''} ${v.width}×${v.height} (${aspectLabel(v.width, v.height)}) ${v.fps ?? '?'} fps ${v.pixFmt ?? ''}`);
     if (it.probe?.durationSec) out.push(`Duración: ${formatTime(it.probe.durationSec)}`);
     if (it.probe?.audio) out.push(`Audio: ${it.probe.audio.codec} ${it.probe.audio.sampleRate ?? ''} Hz ${it.probe.audio.channels ?? ''}`);
-    if (it.qc?.audio?.integratedLufs !== undefined) out.push(`Sonoridad: ${it.qc.audio.integratedLufs.toFixed(1)} LUFS · True peak ${it.qc.audio.truePeakDb?.toFixed(1)} dBTP`);
+    if (it.qc?.audio?.integratedLufs !== undefined) out.push(`Sonoridad: ${it.qc.audio.integratedLufs.toFixed(1)} LUFS · Pico real ${it.qc.audio.truePeakDb?.toFixed(1)} dBTP`);
     if (it.qc?.sha256) out.push(`SHA-256: ${it.qc.sha256}`);
     out.push('');
     for (const i of it.qc?.issues ?? []) {

@@ -1,0 +1,348 @@
+import { useMemo, useState } from 'react';
+import JSZip from 'jszip';
+import { Archive, ClipboardCheck, Copy, Loader2, Save, ShieldCheck, Trash2, UserPlus, Wand2 } from 'lucide-react';
+import type { QCStatus } from '../types';
+import { checkDelivery, type DeliveryCheck } from '../core/deliveryRules';
+import { readMediaInfo, isImageName, isVideoName, type MediaInfo } from '../core/mediaInfo';
+import { convertForClientFps } from '../core/convert';
+import { processImage } from '../core/imageProcess';
+import { buildZip } from '../core/imageBatch';
+import { statusFromIssues } from '../core/qcRules';
+import { formatDateEs, splitExt } from '../core/naming';
+import { newClient } from '../core/clients';
+import { downloadBlob, formatBytes, uid } from '../core/format';
+import { STATUS_LABEL } from '../core/report';
+import { learnFromDelivery, toast, upsertClient, useStore } from '../store';
+import { DropZone } from './DropZone';
+import { Card, Empty, ProgressBar, StatusBadge, Toggle } from './ui';
+
+interface Row {
+  id: string;
+  file: File;
+  folder?: string;
+  info?: MediaInfo;
+  loading: boolean;
+  fixed?: { blob: Blob; fps: number };
+  fixing?: { p: number; label: string };
+}
+
+const ZIP_WARN_BYTES = 600 * 1024 * 1024;
+
+async function expandZip(zipFile: File): Promise<{ file: File; folder?: string }[]> {
+  const zip = await JSZip.loadAsync(zipFile);
+  const out: { file: File; folder?: string }[] = [];
+  const entries = Object.values(zip.files).filter((e) => !e.dir && !/(^|\/)(__MACOSX|\.DS_Store)/.test(e.name));
+  for (const e of entries) {
+    const parts = e.name.split('/');
+    const name = parts.pop() ?? e.name;
+    if (!isImageName(name) && !isVideoName(name)) continue;
+    const blob = await e.async('blob');
+    const type = isVideoName(name) ? 'video/mp4' : /\.png$/i.test(name) ? 'image/png' : /\.webp$/i.test(name) ? 'image/webp' : 'image/jpeg';
+    out.push({ file: new File([blob], name, { type }), folder: parts.pop() ?? zipFile.name.replace(/\.zip$/i, '') });
+  }
+  return out;
+}
+
+export function ValidateView() {
+  const clients = useStore((s) => s.clients);
+  const tol = useStore((s) => s.tolerancePx);
+  const [rows, setRows] = useState<Row[]>([]);
+  const [useSuggested, setUseSuggested] = useState(true);
+  const [exactSize, setExactSize] = useState(false);
+  const [zipPct, setZipPct] = useState<number | null>(null);
+  const [filter, setFilter] = useState<'all' | 'problems'>('all');
+
+  const patch = (id: string, p: Partial<Row>) => setRows((prev) => prev.map((r) => (r.id === id ? { ...r, ...p } : r)));
+
+  const checks = useMemo(() => {
+    const m = new Map<string, DeliveryCheck>();
+    for (const r of rows) {
+      if (!r.info) continue;
+      const info = r.fixed ? { ...r.info, fps: r.fixed.fps } : r.info;
+      m.set(r.id, checkDelivery(r.file.name, info, clients, tol, r.folder));
+    }
+    return m;
+  }, [rows, clients, tol]);
+
+  const statusOf = (r: Row): QCStatus => (r.loading ? 'analyzing' : r.info ? statusFromIssues(checks.get(r.id)?.issues ?? []) : 'error');
+
+  const addFiles = async (files: File[]) => {
+    const expanded: { file: File; folder?: string }[] = [];
+    for (const f of files) {
+      if (/\.zip$/i.test(f.name)) {
+        if (f.size > ZIP_WARN_BYTES) toast(`"${f.name}" es muy grande: descomprimirlo en el navegador puede agotar la memoria.`, 'warn');
+        try {
+          expanded.push(...(await expandZip(f)));
+        } catch (err) {
+          toast(`No se pudo abrir "${f.name}": ${err instanceof Error ? err.message : String(err)}`, 'error');
+        }
+      } else if (isImageName(f.name, f.type) || isVideoName(f.name, f.type)) expanded.push({ file: f });
+    }
+    const newRows: Row[] = expanded.map((x) => ({ id: uid(), file: x.file, folder: x.folder, loading: true }));
+    setRows((prev) => [...prev, ...newRows]);
+    for (const r of newRows) {
+      try {
+        patch(r.id, { info: await readMediaInfo(r.file), loading: false });
+      } catch (err) {
+        patch(r.id, { loading: false, info: { kind: 'image', width: 0, height: 0, error: err instanceof Error ? err.message : String(err) } });
+      }
+    }
+  };
+
+  const counts = { ok: 0, warn: 0, bad: 0 };
+  rows.forEach((r) => {
+    const s = statusOf(r);
+    if (s === 'approved') counts.ok++;
+    else if (s === 'warnings') counts.warn++;
+    else if (s === 'rejected' || s === 'error') counts.bad++;
+  });
+
+  const unknownCodes = [...new Set(rows.map((r) => checks.get(r.id)).filter((c) => c && !c.client && c.parsed).map((c) => c!.parsed!.clientCode))];
+
+  const outName = (r: Row): string => {
+    const c = checks.get(r.id);
+    let name = useSuggested && c?.suggestedName ? c.suggestedName : r.file.name;
+    if (r.fixed) name = name.replace(/\.[^.]+$/, '.mp4');
+    return name;
+  };
+
+  const fixFps = async (r: Row) => {
+    const c = checks.get(r.id);
+    const fps = c?.client?.requiredFps;
+    if (!fps || !r.info) return;
+    patch(r.id, { fixing: { p: 0, label: 'Preparando…' } });
+    try {
+      const out = await convertForClientFps(r.file, r.info.probe, { width: r.info.width, height: r.info.height }, fps, (p, label) => patch(r.id, { fixing: { p, label } }));
+      URL.revokeObjectURL(out.url);
+      patch(r.id, { fixed: { blob: out.blob, fps }, fixing: undefined });
+      toast(`Convertido a ${fps} fps.`, 'ok');
+    } catch (err) {
+      patch(r.id, { fixing: undefined });
+      toast(err instanceof Error ? err.message : String(err), 'error');
+    }
+  };
+
+  const downloadZip = async () => {
+    if (!rows.length) return;
+    setZipPct(0);
+    try {
+      const files: { name: string; blob: Blob }[] = [];
+      for (const r of rows) {
+        let blob: Blob = r.fixed?.blob ?? r.file;
+        const c = checks.get(r.id);
+        const marked = c?.parsed?.marked;
+        if (exactSize && r.info?.kind === 'image' && marked && (marked.width !== r.info.width || marked.height !== r.info.height) && Math.abs(marked.width - r.info.width) <= tol && Math.abs(marked.height - r.info.height) <= tol) {
+          const ext = splitExt(r.file.name).ext;
+          const res = await processImage(r.file, {
+            sizeMode: 'exact',
+            width: marked.width,
+            height: marked.height,
+            percent: 100,
+            fit: 'cover',
+            background: '#000000',
+            noUpscale: false,
+            format: ext === 'png' ? 'png' : ext === 'webp' ? 'webp' : 'jpeg',
+            quality: 95,
+          });
+          blob = res.blob;
+        }
+        const folder = r.folder ?? (c?.parsed ? `${c.parsed.dateCode}_${c.parsed.clientCode}_${c.campaign ?? ''}`.trim() : 'entrega');
+        files.push({ name: `${folder}/${outName(r)}`, blob });
+      }
+      const zip = await buildZip(files, setZipPct);
+      downloadBlob(zip, `${rows[0].folder ?? 'entrega_validada'}.zip`);
+    } catch (err) {
+      toast(`No se pudo crear el ZIP: ${err instanceof Error ? err.message : String(err)}`, 'error');
+    } finally {
+      setZipPct(null);
+    }
+  };
+
+  const learnAll = () => {
+    const byClient = new Map<string, { campaign?: string; screens: { name: string; width: number; height: number }[] }>();
+    for (const r of rows) {
+      const c = checks.get(r.id);
+      if (!c?.client || !c.parsed || statusOf(r) === 'rejected') continue;
+      const entry = byClient.get(c.client.code) ?? { campaign: c.campaign, screens: [] };
+      if (c.screenName || c.parsed.description) {
+        const name = c.screenName ?? '';
+        if (name) entry.screens.push({ name, width: c.parsed.marked.width, height: c.parsed.marked.height });
+      }
+      byClient.set(c.client.code, entry);
+    }
+    byClient.forEach((v, code) => learnFromDelivery(code, v.campaign, v.screens));
+    toast(byClient.size ? 'Campañas y pantallas registradas en los clientes.' : 'No hay piezas válidas para registrar.', byClient.size ? 'ok' : 'warn');
+  };
+
+  const report = () => {
+    const lines = ['*Revisión de nomenclatura y medidas*', ''];
+    for (const r of rows) {
+      const s = statusOf(r);
+      const c = checks.get(r.id);
+      lines.push(`${s === 'approved' ? '✅' : s === 'warnings' ? '⚠️' : '❌'} ${r.file.name} — ${STATUS_LABEL[s]}`);
+      c?.issues.filter((i) => i.severity !== 'info').forEach((i) => lines.push(`   • ${i.title}: ${i.detail}`));
+      if (c?.suggestedName && c.suggestedName !== r.file.name && s !== 'approved') lines.push(`   → Debe llamarse: ${c.suggestedName}`);
+    }
+    return lines.join('\n');
+  };
+
+  const visible = filter === 'all' ? rows : rows.filter((r) => statusOf(r) !== 'approved');
+
+  return (
+    <div className="space-y-4">
+      <DropZone
+        onFiles={(f) => void addFiles(f)}
+        accept="image/*,video/*,.zip,.mov,.mkv"
+        title="Arrastra la entrega del ejecutivo (archivos o ZIP)"
+        subtitle="Se valida la nomenclatura AAMMDD_CLIENTE_DESCRIPCIÓN_(ANCHOxALTO), la medida real con ±tolerancia y las reglas del cliente."
+        compact={rows.length > 0}
+      />
+      {unknownCodes.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2 rounded-xl border border-warn/30 bg-warn/10 p-3 text-xs text-amber-200">
+          Clientes sin registrar: {unknownCodes.join(', ')}
+          {unknownCodes.map((code) => (
+            <button
+              key={code}
+              type="button"
+              className="btn-ghost !py-1 text-xs"
+              onClick={() => {
+                upsertClient(newClient(code));
+                toast(`Cliente ${code} agregado. Completa sus reglas en Clientes y pantallas.`, 'ok');
+              }}
+            >
+              <UserPlus className="h-3.5 w-3.5" /> Agregar {code}
+            </button>
+          ))}
+        </div>
+      )}
+      <Card
+        title={`Entrega (${rows.length})`}
+        icon={<ShieldCheck className="h-4 w-4 text-accent" />}
+        actions={
+          <div className="flex flex-wrap justify-end gap-2">
+            {rows.length > 0 && (
+              <button type="button" className="btn-ghost !px-2 !py-1.5" onClick={() => setRows([])} title="Vaciar">
+                <Trash2 className="h-4 w-4" />
+              </button>
+            )}
+            <button type="button" className="btn-ghost !py-1.5 text-xs" disabled={!rows.length} onClick={learnAll} title="Guarda campañas y pantallas válidas en cada cliente">
+              <Save className="h-3.5 w-3.5" /> Aprender medidas
+            </button>
+            <button
+              type="button"
+              className="btn-ghost !py-1.5 text-xs"
+              disabled={!rows.length}
+              onClick={async () => {
+                await navigator.clipboard.writeText(report()).catch(() => undefined);
+                toast('Informe copiado: pégalo al ejecutivo por WhatsApp o correo.', 'ok');
+              }}
+            >
+              <Copy className="h-3.5 w-3.5" /> Informe
+            </button>
+            <button type="button" className="btn-primary !py-1.5 text-xs" disabled={!rows.length || zipPct !== null} onClick={() => void downloadZip()}>
+              <Archive className="h-3.5 w-3.5" /> ZIP corregido
+            </button>
+          </div>
+        }
+      >
+        {rows.length ? (
+          <>
+            <div className="mb-3 flex flex-wrap items-center gap-2 font-mono text-[11px]">
+              <span className="chip text-emerald-300">✓ {counts.ok}</span>
+              <span className="chip text-amber-300">! {counts.warn}</span>
+              <span className="chip text-red-300">✕ {counts.bad}</span>
+              <span className="chip">Tolerancia ±{tol} px</span>
+              <button type="button" className="chip ml-auto hover:border-accent/50" onClick={() => setFilter((f) => (f === 'all' ? 'problems' : 'all'))}>
+                {filter === 'all' ? 'Ver solo con problemas' : 'Ver todos'}
+              </button>
+            </div>
+            <div className="mb-3 grid gap-1 sm:grid-cols-2">
+              <Toggle checked={useSuggested} onChange={setUseSuggested} label="Usar el nombre sugerido en el ZIP" />
+              <Toggle checked={exactSize} onChange={setExactSize} label={`Ajustar imágenes a la medida marcada (±${tol} px)`} />
+            </div>
+            {zipPct !== null && <ProgressBar value={zipPct / 100} label={`Empaquetando… ${zipPct.toFixed(0)}%`} />}
+            <div className="space-y-2">
+              {visible.map((r) => {
+                const c = checks.get(r.id);
+                const status = statusOf(r);
+                const needsFps = c?.issues.some((i) => /fps$/.test(i.title) && i.fixable);
+                return (
+                  <div key={r.id} className="rounded-xl border border-white/[0.06] bg-ink-950/40 p-3">
+                    <div className="flex gap-3">
+                      <div className="h-14 w-20 shrink-0 overflow-hidden rounded-md bg-black">{r.info?.thumb && <img src={r.info.thumb} alt="" className="h-full w-full object-contain" />}</div>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <StatusBadge status={status} />
+                          <span className="break-all text-[12px] text-slate-100">{r.file.name}</span>
+                        </div>
+                        {r.loading ? (
+                          <p className="mt-1 inline-flex items-center gap-1 font-mono text-[11px] text-slate-400">
+                            <Loader2 className="h-3 w-3 animate-spin" /> leyendo…
+                          </p>
+                        ) : (
+                          <div className="mt-1 flex flex-wrap gap-1.5 font-mono text-[10px]">
+                            {c?.parsed && (
+                              <>
+                                <span className="chip">📅 {c.parsed.date ? formatDateEs(c.parsed.date) : c.parsed.dateCode}</span>
+                                <span className={`chip ${c.client ? 'text-emerald-300' : 'text-amber-300'}`}>{c.parsed.clientCode}</span>
+                                {c.campaign && <span className="chip">{c.campaign}</span>}
+                                {c.screenName && <span className="chip text-cyan-200">📍 {c.screenName}</span>}
+                                <span className="chip">
+                                  marcado {c.parsed.marked.tag ? `(${c.parsed.marked.tag})` : `${c.parsed.marked.width}×${c.parsed.marked.height}`}
+                                </span>
+                              </>
+                            )}
+                            <span className="chip">
+                              real {r.info?.width}×{r.info?.height}
+                              {r.info?.kind === 'video' ? ` · ${r.fixed ? r.fixed.fps : r.info.fps ?? '?'} fps` : ''}
+                            </span>
+                            <span className="chip">{formatBytes(r.fixed?.blob.size ?? r.file.size)}</span>
+                          </div>
+                        )}
+                      </div>
+                      <div className="flex flex-col items-end gap-1">
+                        {needsFps && (
+                          <button type="button" className="btn-primary !px-2 !py-1 text-[11px]" disabled={!!r.fixing} onClick={() => void fixFps(r)}>
+                            <Wand2 className="h-3 w-3" /> A {c?.client?.requiredFps} fps
+                          </button>
+                        )}
+                        <button type="button" className="p-1 text-slate-500 hover:text-red-300" onClick={() => setRows((p) => p.filter((x) => x.id !== r.id))} title="Quitar">
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                    {r.fixing && (
+                      <div className="mt-2">
+                        <ProgressBar value={r.fixing.p} label={r.fixing.label} />
+                      </div>
+                    )}
+                    {c && c.issues.length > 0 && (
+                      <ul className="mt-2 space-y-0.5">
+                        {c.issues.map((i) => (
+                          <li key={i.id} className={`break-words text-[11px] ${i.severity === 'critical' ? 'text-red-300' : i.severity === 'warning' ? 'text-amber-300' : i.title === 'Nombre sugerido' ? 'font-mono text-cyan-200' : 'text-slate-400'}`}>
+                            • <strong className="font-sans">{i.title}:</strong> {i.detail}
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                    {useSuggested && c?.suggestedName && c.suggestedName !== r.file.name && (
+                      <p className="mt-1 flex items-center gap-1 text-[10px] text-emerald-300">
+                        <ClipboardCheck className="h-3 w-3" /> En el ZIP se guardará como el nombre sugerido.
+                      </p>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </>
+        ) : (
+          <Empty
+            icon={<ShieldCheck className="h-10 w-10" />}
+            title="Sin archivos"
+            text="Arrastra un ZIP como 261218_BOSI_20% CON ADDI SOLO HOY.zip o los archivos sueltos. Se revisa fecha, cliente, pantalla, marcación (incluye HH y VV) contra la medida real y los fps exigidos."
+          />
+        )}
+      </Card>
+    </div>
+  );
+}

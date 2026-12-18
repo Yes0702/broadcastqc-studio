@@ -1,0 +1,191 @@
+/**
+ * Nomenclatura de entregas:  AAMMDD_CLIENTE_DESCRIPCIÓN [PANTALLA]_(ANCHOxALTO).ext
+ * Ejemplo real: 261218_BOSI_20% CON ADDI SOLO HOY SANTA FE_(1153x769).jpg
+ * Marcaciones abreviadas: (HH) = horizontal 1920×1080, (VV) = vertical 1080×1920.
+ * Funciones puras: se pueden probar fuera del navegador.
+ */
+
+export interface ClientFormat {
+  /** Pantalla, ubicación o pieza (p. ej. "SANTA FE", "TAKEOVER 1"). */
+  name: string;
+  width: number;
+  height: number;
+  uses: number;
+}
+
+export interface Client {
+  id: string;
+  /** Nombre comercial (p. ej. "Tigo Colombia"). */
+  name: string;
+  /** Código que va en el nombre del archivo (p. ej. "TIGO"). */
+  code: string;
+  /** Cuadros por segundo obligatorios para videos (p. ej. 15 para takeovers de KFC). */
+  requiredFps?: number;
+  /** Duraciones permitidas en segundos (vacío = cualquiera). */
+  durations: number[];
+  /** Usar (HH)/(VV) en lugar de 1920x1080 / 1080x1920. */
+  useHHVV: boolean;
+  formats: ClientFormat[];
+  /** Descripciones de campaña usadas antes (aprendidas). */
+  campaigns: string[];
+  notes: string;
+  uses: number;
+  updatedAt: string;
+}
+
+export const HH = { width: 1920, height: 1080 };
+export const VV = { width: 1080, height: 1920 };
+
+export interface ParsedName {
+  dateCode: string;
+  date?: Date;
+  clientCode: string;
+  /** Descripción completa entre el cliente y la marcación (incluye la pantalla si la hay). */
+  description: string;
+  marked: { width: number; height: number; tag?: 'HH' | 'VV' };
+  ext: string;
+  /** La marcación no estaba entre paréntesis (se acepta con advertencia). */
+  looseMarking: boolean;
+}
+
+const ILLEGAL = /[\\/:*?"<>|]+/g;
+
+export function cleanText(s: string): string {
+  return s.replace(ILLEGAL, ' ').replace(/_+/g, ' ').replace(/\s+/g, ' ').trim().toUpperCase();
+}
+
+export function cleanCode(s: string): string {
+  return s
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^A-Za-z0-9&-]+/g, '')
+    .toUpperCase();
+}
+
+/** Comparación sin tildes, mayúsculas ni espacios repetidos. */
+export function norm(s: string): string {
+  return s
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[_\-.]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toUpperCase();
+}
+
+export function dateCode(d: Date): string {
+  const yy = String(d.getFullYear() % 100).padStart(2, '0');
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  const dd = String(d.getDate()).padStart(2, '0');
+  return `${yy}${mm}${dd}`;
+}
+
+export function parseDateCode(code: string): Date | undefined {
+  if (!/^\d{6}$/.test(code)) return undefined;
+  const yy = +code.slice(0, 2);
+  const mm = +code.slice(2, 4);
+  const dd = +code.slice(4, 6);
+  const d = new Date(2000 + yy, mm - 1, dd);
+  if (d.getMonth() !== mm - 1 || d.getDate() !== dd) return undefined;
+  return d;
+}
+
+export function formatDateEs(d: Date): string {
+  return d.toLocaleDateString('es', { day: 'numeric', month: 'long', year: 'numeric' });
+}
+
+export function splitExt(filename: string): { base: string; ext: string } {
+  const m = /^(.*)\.([A-Za-z0-9]{2,5})$/.exec(filename);
+  return m ? { base: m[1], ext: m[2].toLowerCase() } : { base: filename, ext: '' };
+}
+
+export function markingText(w: number, h: number, useHHVV: boolean, tolerance: number): string {
+  if (useHHVV && withinTolerance(w, h, HH.width, HH.height, tolerance)) return 'HH';
+  if (useHHVV && withinTolerance(w, h, VV.width, VV.height, tolerance)) return 'VV';
+  return `${w}x${h}`;
+}
+
+export function buildName(p: { date: Date; clientCode: string; description: string; screen?: string; marking: string; ext: string }): string {
+  const desc = [cleanText(p.description), p.screen ? cleanText(p.screen) : ''].filter(Boolean).join(' ');
+  return `${dateCode(p.date)}_${cleanCode(p.clientCode)}_${desc}_(${p.marking})${p.ext ? `.${p.ext.toLowerCase()}` : ''}`;
+}
+
+export function parseName(filename: string): ParsedName | null {
+  const { base, ext } = splitExt(filename.split('/').pop() ?? filename);
+  // Formato estricto: ..._(1153x769) o ..._(HH)
+  let m = /^(\d{6})_([^_]+)_(.+?)_\(\s*(?:(\d{2,5})\s*[xX×]\s*(\d{2,5})|(HH|VV))\s*\)\s*$/i.exec(base);
+  let loose = false;
+  if (!m) {
+    // Formato flexible: ..._1153x769 o ..._HH (sin paréntesis)
+    m = /^(\d{6})_([^_]+)_(.+?)_\s*(?:(\d{2,5})\s*[xX×]\s*(\d{2,5})|(HH|VV))\s*$/i.exec(base);
+    loose = !!m;
+  }
+  if (!m) return null;
+  const tag = m[6]?.toUpperCase() as 'HH' | 'VV' | undefined;
+  const marked = tag ? { ...(tag === 'HH' ? HH : VV), tag } : { width: +m[4], height: +m[5] };
+  return {
+    dateCode: m[1],
+    date: parseDateCode(m[1]),
+    clientCode: m[2].trim().toUpperCase(),
+    description: m[3].trim(),
+    marked,
+    ext,
+    looseMarking: loose,
+  };
+}
+
+/** Intenta reconocer partes útiles en un nombre libre (fecha, dimensiones, pantalla). */
+export function guessFromFreeName(filename: string): { width?: number; height?: number; tag?: 'HH' | 'VV' } {
+  const { base } = splitExt(filename);
+  const dims = /(\d{3,5})\s*[xX×]\s*(\d{3,5})/.exec(base);
+  if (dims) return { width: +dims[1], height: +dims[2] };
+  if (/\(HH\)|_HH\b/i.test(base)) return { ...HH, tag: 'HH' };
+  if (/\(VV\)|_VV\b/i.test(base)) return { ...VV, tag: 'VV' };
+  return {};
+}
+
+export function withinTolerance(w: number, h: number, mw: number, mh: number, tol: number): boolean {
+  return Math.abs(w - mw) <= tol && Math.abs(h - mh) <= tol;
+}
+
+/** Formatos del cliente que coinciden con las medidas reales (±tolerancia), del más cercano al más lejano. */
+export function matchFormats(formats: ClientFormat[], w: number, h: number, tol: number): ClientFormat[] {
+  return formats
+    .filter((f) => withinTolerance(w, h, f.width, f.height, tol))
+    .sort((a, b) => Math.abs(a.width - w) + Math.abs(a.height - h) - (Math.abs(b.width - w) + Math.abs(b.height - h)) || b.uses - a.uses);
+}
+
+/** Busca un nombre de pantalla conocido dentro de un texto (nombre original o descripción). */
+export function findScreenInText(text: string, formats: ClientFormat[]): ClientFormat | undefined {
+  const t = ` ${norm(text)} `;
+  return [...formats]
+    .sort((a, b) => b.name.length - a.name.length)
+    .find((f) => f.name && t.includes(` ${norm(f.name)} `));
+}
+
+/** Separa la pantalla del final de la descripción si coincide con un formato conocido. */
+export function splitScreen(description: string, formats: ClientFormat[]): { campaign: string; screen?: ClientFormat } {
+  const d = norm(description);
+  const hit = [...formats]
+    .sort((a, b) => b.name.length - a.name.length)
+    .find((f) => f.name && (d === norm(f.name) || d.endsWith(` ${norm(f.name)}`)));
+  if (!hit) return { campaign: description.trim() };
+  const words = norm(hit.name).split(' ').length;
+  const campaign = description.trim().split(/\s+/).slice(0, -words).join(' ');
+  return { campaign, screen: hit };
+}
+
+/** Registra lo aprendido de una entrega: campaña y pantallas/medidas nuevas. */
+export function learn(client: Client, campaign: string | undefined, screens: { name: string; width: number; height: number }[]): Client {
+  const formats = client.formats.map((f) => ({ ...f }));
+  for (const s of screens) {
+    const name = cleanText(s.name);
+    if (!name) continue;
+    const existing = formats.find((f) => norm(f.name) === norm(name));
+    if (existing) existing.uses += 1;
+    else formats.push({ name, width: s.width, height: s.height, uses: 1 });
+  }
+  const camp = campaign ? cleanText(campaign) : '';
+  const campaigns = camp ? [camp, ...client.campaigns.filter((c) => norm(c) !== norm(camp))].slice(0, 25) : client.campaigns;
+  return { ...client, formats, campaigns, uses: client.uses + 1, updatedAt: new Date().toISOString() };
+}

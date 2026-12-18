@@ -131,7 +131,7 @@ export function technicalRules(probe: MediaProbe, preset: Preset, thresholds: QC
 
   // ----- Frame rate -----
   if (v.fps && Math.abs(v.fps - preset.fps) > 0.1 && Math.abs(v.fps - preset.fps * 1000 / 1001) > 0.02) {
-    out.push(issue({ severity: v.fps < 20 ? 'warning' : 'info', category: 'tecnico', title: `Frame rate ${v.fps} fps`, detail: `El destino es ${preset.fps} fps CFR.${v.fps < 20 ? ' Un frame rate bajo produce movimiento entrecortado.' : ''}`, fixable: true }));
+    out.push(issue({ severity: v.fps < 20 ? 'warning' : 'info', category: 'tecnico', title: `Cuadros por segundo: ${v.fps} fps`, detail: `El destino es ${preset.fps} fps CFR.${v.fps < 20 ? ' Pocos cuadros por segundo producen movimiento entrecortado.' : ''}`, fixable: true }));
   }
 
   // ----- Bitrate por píxel -----
@@ -142,9 +142,9 @@ export function technicalRules(probe: MediaProbe, preset: Preset, thresholds: QC
     const factor = codec === 'hevc' || codec === 'vp9' || codec === 'av1' ? 0.6 : 1;
     const min = thresholds.minBitsPerPixel * factor;
     if (bpp < min / 2) {
-      out.push(issue({ severity: 'critical', category: 'video', title: 'Bitrate muy bajo (falsa alta definición)', detail: `${(vKbps / 1000).toFixed(2)} Mbps para ${v.width}×${v.height}@${fps} = ${bpp.toFixed(3)} bits/píxel. Probable pixelado o bloques; volver a convertir no recupera calidad. Pedir un archivo de mayor calidad.`, fixable: false }));
+      out.push(issue({ severity: 'critical', category: 'video', title: 'Tasa de bits muy baja (falsa alta definición)', detail: `${(vKbps / 1000).toFixed(2)} Mbps para ${v.width}×${v.height}@${fps} = ${bpp.toFixed(3)} bits/píxel. Probable pixelado o bloques; volver a convertir no recupera calidad. Pedir un archivo de mayor calidad.`, fixable: false }));
     } else if (bpp < min) {
-      out.push(issue({ severity: 'warning', category: 'video', title: 'Bitrate bajo', detail: `${(vKbps / 1000).toFixed(2)} Mbps = ${bpp.toFixed(3)} bits/píxel. Escenas con mucho movimiento pueden pixelarse. Revisar visualmente.`, fixable: false }));
+      out.push(issue({ severity: 'warning', category: 'video', title: 'Tasa de bits baja', detail: `${(vKbps / 1000).toFixed(2)} Mbps = ${bpp.toFixed(3)} bits/píxel. Escenas con mucho movimiento pueden pixelarse. Revisar visualmente.`, fixable: false }));
     }
   }
 
@@ -227,7 +227,7 @@ export function evaluateVideo(input: VideoQCInput): { issues: QCIssue[]; audio?:
       );
     }
     if (log.vfr?.detected) {
-      issues.push(issue({ severity: 'warning', category: 'tecnico', title: 'Frame rate variable (VFR)', detail: `${(log.vfr.vfrRatio * 100).toFixed(1)}% de los frames tienen duración irregular (típico de celulares y grabaciones de pantalla). Puede causar desincronía o tirones en el player. La conversión lo pasa a CFR.`, fixable: true }));
+      issues.push(issue({ severity: 'warning', category: 'tecnico', title: 'Cuadros por segundo variables (VFR)', detail: `${(log.vfr.vfrRatio * 100).toFixed(1)}% de los cuadros tienen duración irregular (típico de celulares y grabaciones de pantalla). Puede causar desincronía o tirones en el player. La conversión lo pasa a cuadros constantes (CFR).`, fixable: true }));
     }
 
     if (probe.audio) {
@@ -276,7 +276,7 @@ export function evaluateVideo(input: VideoQCInput): { issues: QCIssue[]; audio?:
     if (clipped) {
       issues.push(issue({ severity: 'warning', category: 'audio', title: 'Saturación (clipping)', detail: 'Se detectaron muestras recortadas a 0 dBFS: distorsión audible. La normalización baja el nivel pero no elimina la distorsión ya grabada.', fixable: false }));
     } else if ((audio.truePeakDb ?? -99) > -1) {
-      issues.push(issue({ severity: 'info', category: 'audio', title: 'Pico verdadero alto', detail: `True peak ${audio.truePeakDb?.toFixed(1)} dBTP (> -1 dBTP recomendado).`, fixable: true }));
+      issues.push(issue({ severity: 'info', category: 'audio', title: 'Pico verdadero alto', detail: `Pico real ${audio.truePeakDb?.toFixed(1)} dBTP (> -1 dBTP recomendado).`, fixable: true }));
     }
   }
 
@@ -287,8 +287,8 @@ export function evaluateVideo(input: VideoQCInput): { issues: QCIssue[]; audio?:
         issue({
           severity: 'critical',
           category: 'video',
-          title: f.frames === 1 ? 'Frame colado (flash frame)' : `${f.frames} frames colados`,
-          detail: `En ${formatTime(f.start)} aparece${f.frames > 1 ? 'n' : ''} ${f.frames} frame${f.frames > 1 ? 's' : ''} ajeno${f.frames > 1 ? 's' : ''} a la escena (salto visual). Típico de un error de edición.`,
+          title: f.frames === 1 ? 'Cuadro colado (destello)' : `${f.frames} cuadros colados`,
+          detail: `En ${formatTime(f.start)} aparece${f.frames > 1 ? 'n' : ''} ${f.frames} cuadro${f.frames > 1 ? 's' : ''} ajeno${f.frames > 1 ? 's' : ''} a la escena (salto visual). Típico de un error de edición.`,
           start: f.start,
           end: f.end,
         }),

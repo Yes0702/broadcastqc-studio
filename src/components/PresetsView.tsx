@@ -14,12 +14,12 @@ export function clientSpecSheet(p: Preset): string {
     `• Resolución: ${p.width}×${p.height} px (${aspectLabel(p.width, p.height)}, ${p.height > p.width ? 'vertical' : 'horizontal'})`,
     `• Formato: ${p.container.toUpperCase()} · video ${p.videoCodec === 'h264' ? 'H.264' : p.videoCodec.toUpperCase()} · 8 bits 4:2:0 (yuv420p) · SDR Rec.709 (no HDR)`,
     `• Cuadros por segundo: ${p.fps} fps constantes (no variable)`,
-    `• Bitrate recomendado: ${(p.videoBitrateKbps / 1000).toFixed(1)} Mbps o superior`,
+    `• Tasa de bits recomendada: ${(p.videoBitrateKbps / 1000).toFixed(1)} Mbps o superior`,
     p.audioRequired
       ? `• Audio: AAC estéreo 48 kHz, sonoridad ${p.loudnessTarget} LUFS, sin saturación`
       : '• Audio: opcional (las pantallas no reproducen sonido)',
     p.allowedDurations.length ? `• Duración exacta: ${p.allowedDurations.join(' / ')} segundos` : '',
-    '• Sin cuadros negros intermedios ni frames sueltos de otras escenas',
+    '• Sin cuadros negros intermedios ni cuadros sueltos de otras escenas',
     '• Textos e información importante dentro del 90% central de la pantalla',
     '• Exportar directamente desde el editor (no grabar la pantalla ni reenviar por WhatsApp)',
   ];
@@ -34,14 +34,14 @@ function ThresholdsEditor() {
     ['blackPixelThreshold', 'Umbral de píxel negro (0–1)', 0.01, '0.10 = píxeles por debajo del 10% de luminancia.'],
     ['freezeMinSec', 'Congelado mínimo (s)', 0.1, ''],
     ['freezeNoiseDb', 'Ruido para congelado (dB)', 1, 'Más bajo = más estricto.'],
-    ['flashMaxFrames', 'Frames colados máx.', 1, 'Segmentos de 1–N frames ajenos a la escena.'],
+    ['flashMaxFrames', 'Cuadros colados máx.', 1, 'Segmentos de 1–N cuadros ajenos a la escena.'],
     ['silenceDb', 'Umbral de silencio (dB)', 1, ''],
     ['silenceMinSec', 'Silencio mínimo (s)', 0.5, ''],
     ['minBitsPerPixel', 'Bits/píxel mínimo (H.264)', 0.005, '0.05 es un mínimo razonable para 1080p.'],
   ];
   return (
     <Card
-      title="Umbrales de detección QC"
+      title="Umbrales de detección del control de calidad"
       icon={<Gauge className="h-4 w-4 text-accent" />}
       actions={
         <button type="button" className="btn-ghost !px-2 !py-1 text-[11px]" onClick={() => updateThresholds(DEFAULT_THRESHOLDS)}>
@@ -130,7 +130,7 @@ export function PresetsView() {
                   if (!Array.isArray(data) || !data.every((p) => p.id && p.width && p.height)) throw new Error('formato inválido');
                   const merged = [...presets.filter((p) => !data.some((d) => d.id === p.id)), ...data];
                   updatePresets(merged);
-                  toast(`${data.length} preset(s) importado(s).`, 'ok');
+                  toast(`${data.length} perfil(es) importado(s).`, 'ok');
                 } catch (err) {
                   toast(`No se pudo importar: ${err instanceof Error ? err.message : String(err)}`, 'error');
                 }

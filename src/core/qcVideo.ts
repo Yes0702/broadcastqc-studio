@@ -124,7 +124,7 @@ export async function runFullVideoQC(
 
       const parsed = parseQCLog(logs, dur);
 
-      onProgress(0.88, 'Detectando frames colados…');
+      onProgress(0.88, 'Detectando cuadros colados…');
       let luma: LumaAnalysis | undefined;
       try {
         const raw = await engine.readAndDelete(ff, '/luma.raw');
@@ -214,7 +214,7 @@ export async function runFullVideoQC(
 
 /**
  * QC ligero: sin FFmpeg. Usa el reproductor del navegador para metadatos básicos,
- * exposición y nitidez. No detecta negros, congelados, frames colados ni audio.
+ * exposición y nitidez. No detecta negros, congelados, cuadros colados ni audio.
  */
 export async function runLightVideoQC(
   file: File,
@@ -225,7 +225,7 @@ export async function runLightVideoQC(
   onProgress: ProgressFn,
 ): Promise<QCResult> {
   const t0 = performance.now();
-  onProgress(0.1, 'QC ligero: muestreando frames…');
+  onProgress(0.1, 'Análisis rápido: muestreando cuadros…');
   const probe: MediaProbe = {
     durationSec: meta.durationSec,
     audioStreams: 0,
@@ -245,8 +245,8 @@ export async function runLightVideoQC(
       id: 'light-mode',
       severity: 'info',
       category: 'tecnico',
-      title: 'QC ligero',
-      detail: 'Análisis rápido sin motor de video: no se revisaron negros, congelados, frames colados, VFR, códec ni audio. Ejecuta el QC completo (idealmente en un PC) para validar la pieza.',
+      title: 'Análisis rápido',
+      detail: 'Análisis rápido sin motor de video: no se revisaron negros, congelados, cuadros colados, VFR, códec ni audio. Ejecuta el análisis completo (idealmente en un PC) para validar la pieza.',
     },
   ]);
   return {

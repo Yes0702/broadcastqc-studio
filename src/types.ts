@@ -91,7 +91,7 @@ export interface MediaProbe {
 export interface QCIssue {
   id: string;
   severity: Severity;
-  category: 'video' | 'audio' | 'tecnico' | 'imagen' | 'contenido';
+  category: 'video' | 'audio' | 'tecnico' | 'imagen' | 'contenido' | 'nomenclatura';
   title: string;
   detail: string;
   start?: number;
