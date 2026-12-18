@@ -85,7 +85,6 @@ export const SEED_CLIENTS: Client[] = [
       { name: 'PLAZA DE LAS AMERICAS LED 1X2', width: 400, height: 800, uses: 1 },
       { name: 'SALITRE EXTERIOR LED 1X2', width: 256, height: 512, uses: 1 },
       { name: 'SALITRE INTERIOR LED 1X2', width: 400, height: 800, uses: 1 },
-      { name: 'UNICENTRO LED 2.5X2', width: 1000, height: 800, uses: 1 },
       { name: 'FONTANAR LED 2X2', width: 800, height: 800, uses: 1 },
       { name: 'CALLE 67 LED INTERIOR 1 1X1.50', width: 384, height: 576, uses: 1 },
       { name: 'CALLE 67 LED INTERIOR 2 1X1.50', width: 384, height: 576, uses: 1 },
@@ -116,10 +115,10 @@ export const SEED_CLIENTS: Client[] = [
       { name: 'USAQUEN LED 2X2 FACHADA', width: 512, height: 512, uses: 1 },
       { name: 'CABRERA LED 2X1.5 FACHADA', width: 512, height: 385, uses: 1 },
       { name: 'MERIDIANO LED 2X2', width: 512, height: 512, uses: 1 },
-      { name: 'UNICENTRO LED', width: 400, height: 800, uses: 1 },
+      { name: 'UNICENTRO LED', width: 1000, height: 800, uses: 1 },
     ],
     campaigns: [],
-    notes: 'Pantallas LED por droguería. Medidas tomadas de la parrilla PARRILLA_DROGUERIA_COLSUBSIDIO_OK.xlsx. Ojo: UNICENTRO aparece como 1000x800 (2.5X2) en una hoja y 400x800 en otra: confirmar.',
+    notes: 'Pantallas LED por droguería. Medidas tomadas de la parrilla PARRILLA_DROGUERIA_COLSUBSIDIO_OK.xlsx. UNICENTRO es 1000x800 (LED 2.5X2), confirmado; una hoja de la parrilla lo traía como 400x800 por error.',
     uses: 1,
     updatedAt: now(),
   },
@@ -143,12 +142,40 @@ export const SEED_CLIENTS: Client[] = [
 /** Sube este número al agregar clientes de ejemplo nuevos: se suman una sola vez a quien ya tenía la lista guardada. */
 const SEED_VERSION = 3;
 const SEED_KEY = 'bqc.clients.seed';
+const FIX_KEY = 'bqc.clients.fix';
+
+/** Correcciones puntuales de datos de ejemplo ya guardados (solo si siguen con el valor viejo). */
+function applyFixes(list: Partial<Client>[]): boolean {
+  if (Number(localStorage.getItem(FIX_KEY) ?? 0) >= 1) return false;
+  let changed = false;
+  const col = list.find((c) => c.code?.toUpperCase() === 'DROGUERIAS COLSUBSIDIO');
+  if (col?.formats) {
+    const old = col.formats.find((f) => f.name === 'UNICENTRO LED' && f.width === 400 && f.height === 800);
+    if (old) {
+      old.width = 1000;
+      old.height = 800;
+      changed = true;
+    }
+    const dup = col.formats.findIndex((f) => f.name === 'UNICENTRO LED 2.5X2' && f.width === 1000 && f.height === 800);
+    if (dup >= 0 && col.formats.some((f) => f.name === 'UNICENTRO LED')) {
+      col.formats.splice(dup, 1);
+      changed = true;
+    }
+    if (col.notes?.includes('Ojo: UNICENTRO')) {
+      col.notes = col.notes.replace(/Ojo: UNICENTRO.*$/, 'UNICENTRO es 1000x800 (LED 2.5X2), confirmado; una hoja de la parrilla lo traía como 400x800 por error.');
+      changed = true;
+    }
+  }
+  localStorage.setItem(FIX_KEY, '1');
+  return changed;
+}
 
 export function loadClients(): Client[] {
   try {
     const raw = localStorage.getItem(KEY);
     if (!raw) {
       localStorage.setItem(SEED_KEY, String(SEED_VERSION));
+      localStorage.setItem(FIX_KEY, '1');
       return SEED_CLIENTS;
     }
     const list = JSON.parse(raw) as Partial<Client>[];
@@ -157,6 +184,7 @@ export function loadClients(): Client[] {
       localStorage.setItem(SEED_KEY, String(SEED_VERSION));
       localStorage.setItem(KEY, JSON.stringify(list));
     }
+    if (applyFixes(list)) localStorage.setItem(KEY, JSON.stringify(list));
     return list.map((c) => ({
       id: c.id ?? `c-${Math.random().toString(36).slice(2)}`,
       name: c.name ?? c.code ?? 'Cliente',
