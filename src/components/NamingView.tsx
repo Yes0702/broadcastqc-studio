@@ -10,7 +10,9 @@ import { downloadBlob, formatBytes, uid } from '../core/format';
 import { learnFromDelivery, toast, useStore } from '../store';
 import { ClientPicker } from './ClientPicker';
 import { DropZone } from './DropZone';
-import { Card, Empty, Field, ProgressBar, StatusIcon } from './ui';
+import { Card, Empty, Field, ProgressBar, StatusIcon, Toggle } from './ui';
+import { prepareOutput, validationText, type OutputResult, type ValidationEntry } from '../core/deliveryExport';
+import { STATUS_LABEL } from '../core/report';
 import { statusFromIssues } from '../core/qcRules';
 
 interface Row {
@@ -26,6 +28,8 @@ interface Row {
   manualMark?: boolean;
   fixed?: { blob: Blob; fps: number };
   fixing?: { p: number; label: string };
+  /** Resultado de la última descarga (medida verificada del archivo final). */
+  out?: OutputResult;
 }
 
 const toInputDate = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -49,6 +53,7 @@ export function NamingView() {
   const [campaign, setCampaign] = useState('');
   const [rows, setRows] = useState<Row[]>([]);
   const [zipPct, setZipPct] = useState<number | null>(null);
+  const [adjust, setAdjust] = useState(true);
 
   const client = clients.find((c) => c.id === clientId);
   const allFormats = useMemo(() => clients.flatMap((c) => c.formats), [clients]);
@@ -75,7 +80,7 @@ export function NamingView() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [clientId, tol]);
 
-  const patch = (id: string, p: Partial<Row>) => setRows((prev) => prev.map((r) => (r.id === id ? { ...r, ...p } : r)));
+  const patch = (id: string, p: Partial<Row>) => setRows((prev) => prev.map((r) => (r.id === id ? { ...r, ...p, out: 'out' in p ? p.out : undefined } : r)));
 
   const addFiles = async (files: File[]) => {
     const ok = files.filter((f) => isImageName(f.name, f.type) || isVideoName(f.name, f.type));
@@ -132,21 +137,58 @@ export function NamingView() {
     );
   };
 
+  const prepare = async (r: Row, name: string) => {
+    const blob: Blob = r.fixed?.blob ?? r.file;
+    const marked = r.markW && r.markH ? { width: r.markW, height: r.markH } : undefined;
+    const out = await prepareOutput(blob, name, r.info!, marked, tol, adjust);
+    patch(r.id, { out });
+    return out;
+  };
+
+  const downloadOne = async (r: Row) => {
+    const name = finalName(r);
+    if (!name) return;
+    try {
+      const out = await prepare(r, name);
+      downloadBlob(out.blob, name);
+      registerLearning();
+      toast(out.note, out.exact ? 'ok' : 'warn');
+    } catch (err) {
+      toast(err instanceof Error ? err.message : String(err), 'error');
+    }
+  };
+
   const downloadZip = async () => {
     if (!client || !ready.length) return;
     setZipPct(0);
     try {
       const names = new Set<string>();
-      const files = ready.map((r) => {
+      const files: { name: string; blob: Blob }[] = [];
+      const entries: ValidationEntry[] = [];
+      for (const r of ready) {
         let n = finalName(r)!;
         while (names.has(n)) n = n.replace(/(\.[^.]+)$/, ' B$1');
         names.add(n);
-        return { name: `${folderName}/${n}`, blob: r.fixed?.blob ?? r.file };
-      });
+        const out = await prepare(r, n);
+        files.push({ name: `${folderName}/${n}`, blob: out.blob });
+        const issues = rowIssues(r);
+        entries.push({
+          original: r.file.name,
+          final: n,
+          status: STATUS_LABEL[statusFromIssues(issues)],
+          marked: { width: r.markW!, height: r.markH! },
+          realW: r.info!.width,
+          realH: r.info!.height,
+          fps: r.info!.kind === 'video' ? (r.fixed?.fps ?? r.info!.fps) : undefined,
+          out,
+          problems: issues.filter((i) => i.severity !== 'info').map((i) => `${i.title}: ${i.detail}`),
+        });
+      }
+      files.push({ name: `${folderName}/VALIDACION.txt`, blob: new Blob([validationText(folderName, entries, tol)], { type: 'text/plain;charset=utf-8' }) });
       const zip = await buildZip(files, setZipPct);
       downloadBlob(zip, `${folderName}.zip`);
       registerLearning();
-      toast(blocking ? 'ZIP descargado, pero hay piezas con errores críticos: revísalas antes de enviar.' : 'ZIP listo. Lo aprendido de este cliente quedó guardado.', blocking ? 'warn' : 'ok');
+      toast(blocking ? 'ZIP descargado, pero hay piezas con errores críticos: revísalas antes de enviar.' : 'ZIP listo con VALIDACION.txt. Lo aprendido de este cliente quedó guardado.', blocking ? 'warn' : 'ok');
     } catch (err) {
       toast(`No se pudo crear el ZIP: ${err instanceof Error ? err.message : String(err)}`, 'error');
     } finally {
@@ -243,6 +285,11 @@ export function NamingView() {
           }
         >
           {zipPct !== null && <ProgressBar value={zipPct / 100} label={`Empaquetando… ${zipPct.toFixed(0)}%`} />}
+          {rows.length > 0 && (
+            <div className="mb-2">
+              <Toggle checked={adjust} onChange={(v) => { setAdjust(v); setRows((p) => p.map((r) => ({ ...r, out: undefined }))); }} label={`Ajustar las imágenes a la medida marcada al descargar (±${tol} px)`} />
+            </div>
+          )}
           {!client && rows.length > 0 && <p className="mb-2 rounded-lg border border-warn/30 bg-warn/10 p-2 text-xs text-amber-200">Elige el cliente para armar los nombres.</p>}
           {rows.length ? (
             <div className="space-y-2">
@@ -310,7 +357,7 @@ export function NamingView() {
                             </button>
                           )}
                           {name && (
-                            <button type="button" className="btn-ghost !px-2 !py-1.5" title="Descargar esta pieza renombrada" onClick={() => downloadBlob(r.fixed?.blob ?? r.file, name)}>
+                            <button type="button" className="btn-ghost !px-2 !py-1.5" title="Descargar esta pieza con el nombre y la medida marcada" onClick={() => void downloadOne(r)}>
                               <Download className="h-3.5 w-3.5" />
                             </button>
                           )}
@@ -321,6 +368,11 @@ export function NamingView() {
                       <div className="mt-2">
                         <ProgressBar value={r.fixing.p} label={r.fixing.label} />
                       </div>
+                    )}
+                    {r.out && (
+                      <p className={`mt-2 rounded-lg border px-2 py-1 font-mono text-[11px] ${r.out.exact ? 'border-ok/30 bg-ok/10 text-emerald-300' : 'border-warn/30 bg-warn/10 text-amber-200'}`}>
+                        {r.out.exact ? '✔' : '✘'} Descargada en {r.out.outW}×{r.out.outH} · {r.out.note}
+                      </p>
                     )}
                     {issues.length > 0 && (
                       <ul className="mt-2 space-y-0.5">

@@ -1,14 +1,14 @@
 import { useMemo, useState } from 'react';
 import JSZip from 'jszip';
-import { Archive, ClipboardCheck, Copy, Loader2, Save, ShieldCheck, Trash2, UserPlus, Wand2 } from 'lucide-react';
+import { Archive, ClipboardCheck, Copy, Download, Loader2, Pencil, RotateCcw, Save, ShieldCheck, Trash2, UserPlus, Wand2 } from 'lucide-react';
 import type { QCStatus } from '../types';
 import { checkDelivery, type DeliveryCheck } from '../core/deliveryRules';
 import { readMediaInfo, isImageName, isVideoName, type MediaInfo } from '../core/mediaInfo';
 import { convertForClientFps } from '../core/convert';
-import { processImage } from '../core/imageProcess';
+import { prepareOutput, validationText, type OutputResult, type ValidationEntry } from '../core/deliveryExport';
 import { buildZip } from '../core/imageBatch';
 import { statusFromIssues } from '../core/qcRules';
-import { formatDateEs, splitExt } from '../core/naming';
+import { formatDateEs } from '../core/naming';
 import { newClient } from '../core/clients';
 import { downloadBlob, formatBytes, uid } from '../core/format';
 import { STATUS_LABEL } from '../core/report';
@@ -24,7 +24,14 @@ interface Row {
   loading: boolean;
   fixed?: { blob: Blob; fps: number };
   fixing?: { p: number; label: string };
+  /** Nombre corregido a mano por el programador. */
+  rename?: string;
+  editing?: boolean;
+  /** Resultado de la última descarga (medida verificada del archivo final). */
+  out?: OutputResult;
 }
+
+const curName = (r: Row) => r.rename ?? r.file.name;
 
 const ZIP_WARN_BYTES = 600 * 1024 * 1024;
 
@@ -48,18 +55,23 @@ export function ValidateView() {
   const tol = useStore((s) => s.tolerancePx);
   const [rows, setRows] = useState<Row[]>([]);
   const [useSuggested, setUseSuggested] = useState(true);
-  const [exactSize, setExactSize] = useState(false);
+  const [exactSize, setExactSize] = useState(true);
   const [zipPct, setZipPct] = useState<number | null>(null);
   const [filter, setFilter] = useState<'all' | 'problems'>('all');
 
   const patch = (id: string, p: Partial<Row>) => setRows((prev) => prev.map((r) => (r.id === id ? { ...r, ...p } : r)));
+  /** Cierra el editor; si el nombre quedó igual al original o vacío, se descarta la corrección. */
+  const finishEdit = (r: Row) => {
+    const v = r.rename?.trim();
+    patch(r.id, { editing: false, rename: v && v !== r.file.name ? v : undefined });
+  };
 
   const checks = useMemo(() => {
     const m = new Map<string, DeliveryCheck>();
     for (const r of rows) {
       if (!r.info) continue;
       const info = r.fixed ? { ...r.info, fps: r.fixed.fps } : r.info;
-      m.set(r.id, checkDelivery(r.file.name, info, clients, tol, r.folder));
+      m.set(r.id, checkDelivery(curName(r), info, clients, tol, r.folder));
     }
     return m;
   }, [rows, clients, tol]);
@@ -101,7 +113,7 @@ export function ValidateView() {
 
   const outName = (r: Row): string => {
     const c = checks.get(r.id);
-    let name = useSuggested && c?.suggestedName ? c.suggestedName : r.file.name;
+    let name = r.rename ?? (useSuggested && c?.suggestedName ? c.suggestedName : r.file.name);
     if (r.fixed) name = name.replace(/\.[^.]+$/, '.mp4');
     return name;
   };
@@ -122,35 +134,62 @@ export function ValidateView() {
     }
   };
 
+  /** Prepara una pieza para entregar: nombre final + medida ajustada y verificada. */
+  const prepare = async (r: Row) => {
+    const c = checks.get(r.id);
+    const blob: Blob = r.fixed?.blob ?? r.file;
+    const name = outName(r);
+    const out = r.info ? await prepareOutput(blob, name, r.info, c?.parsed?.marked, tol, exactSize) : { blob, outW: 0, outH: 0, adjusted: false, exact: false, note: 'Sin lectura' };
+    patch(r.id, { out });
+    return { name, out };
+  };
+
+  const entryOf = (r: Row, name: string, out: OutputResult): ValidationEntry => {
+    const c = checks.get(r.id);
+    return {
+      original: r.file.name,
+      final: name,
+      status: STATUS_LABEL[statusOf(r)],
+      marked: c?.parsed?.marked,
+      realW: r.info?.width ?? 0,
+      realH: r.info?.height ?? 0,
+      fps: r.info?.kind === 'video' ? (r.fixed?.fps ?? r.info.fps) : undefined,
+      out,
+      problems: (c?.issues ?? []).filter((i) => i.severity !== 'info').map((i) => `${i.title}: ${i.detail}`),
+    };
+  };
+
+  const downloadOne = async (r: Row) => {
+    try {
+      const { name, out } = await prepare(r);
+      downloadBlob(out.blob, name);
+      toast(out.note, out.exact || !checks.get(r.id)?.parsed ? 'ok' : 'warn');
+    } catch (err) {
+      toast(err instanceof Error ? err.message : String(err), 'error');
+    }
+  };
+
   const downloadZip = async () => {
     if (!rows.length) return;
     setZipPct(0);
     try {
       const files: { name: string; blob: Blob }[] = [];
+      const entries: ValidationEntry[] = [];
+      let folder = rows[0].folder;
       for (const r of rows) {
-        let blob: Blob = r.fixed?.blob ?? r.file;
         const c = checks.get(r.id);
-        const marked = c?.parsed?.marked;
-        if (exactSize && r.info?.kind === 'image' && marked && (marked.width !== r.info.width || marked.height !== r.info.height) && Math.abs(marked.width - r.info.width) <= tol && Math.abs(marked.height - r.info.height) <= tol) {
-          const ext = splitExt(r.file.name).ext;
-          const res = await processImage(r.file, {
-            sizeMode: 'exact',
-            width: marked.width,
-            height: marked.height,
-            percent: 100,
-            fit: 'cover',
-            background: '#000000',
-            noUpscale: false,
-            format: ext === 'png' ? 'png' : ext === 'webp' ? 'webp' : 'jpeg',
-            quality: 95,
-          });
-          blob = res.blob;
-        }
-        const folder = r.folder ?? (c?.parsed ? `${c.parsed.dateCode}_${c.parsed.clientCode}_${c.campaign ?? ''}`.trim() : 'entrega');
-        files.push({ name: `${folder}/${outName(r)}`, blob });
+        const { name, out } = await prepare(r);
+        const f = r.folder ?? (c?.parsed ? `${c.parsed.dateCode}_${c.parsed.clientCode}_${c.campaign ?? ''}`.trim() : 'entrega');
+        folder ??= f;
+        files.push({ name: `${f}/${name}`, blob: out.blob });
+        entries.push(entryOf(r, name, out));
       }
+      const title = folder ?? 'entrega';
+      files.push({ name: `${title}/VALIDACION.txt`, blob: new Blob([validationText(title, entries, tol)], { type: 'text/plain;charset=utf-8' }) });
       const zip = await buildZip(files, setZipPct);
-      downloadBlob(zip, `${rows[0].folder ?? 'entrega_validada'}.zip`);
+      downloadBlob(zip, `${title}.zip`);
+      const adjusted = entries.filter((e) => e.out?.adjusted).length;
+      toast(`ZIP listo con VALIDACION.txt. ${adjusted} arte(s) ajustado(s) a la medida marcada.`, 'ok');
     } catch (err) {
       toast(`No se pudo crear el ZIP: ${err instanceof Error ? err.message : String(err)}`, 'error');
     } finally {
@@ -179,9 +218,10 @@ export function ValidateView() {
     for (const r of rows) {
       const s = statusOf(r);
       const c = checks.get(r.id);
-      lines.push(`${s === 'approved' ? '✅' : s === 'warnings' ? '⚠️' : '❌'} ${r.file.name} — ${STATUS_LABEL[s]}`);
+      lines.push(`${s === 'approved' ? '✅' : s === 'warnings' ? '⚠️' : '❌'} ${curName(r)} — ${STATUS_LABEL[s]}`);
+      if (r.out) lines.push(`   Entregado en ${r.out.outW}×${r.out.outH} — ${r.out.note}`);
       c?.issues.filter((i) => i.severity !== 'info').forEach((i) => lines.push(`   • ${i.title}: ${i.detail}`));
-      if (c?.suggestedName && c.suggestedName !== r.file.name && s !== 'approved') lines.push(`   → Debe llamarse: ${c.suggestedName}`);
+      if (c?.suggestedName && c.suggestedName !== curName(r) && s !== 'approved') lines.push(`   → Debe llamarse: ${c.suggestedName}`);
     }
     return lines.join('\n');
   };
@@ -258,7 +298,7 @@ export function ValidateView() {
             </div>
             <div className="mb-3 grid gap-1 sm:grid-cols-2">
               <Toggle checked={useSuggested} onChange={setUseSuggested} label="Usar el nombre sugerido en el ZIP" />
-              <Toggle checked={exactSize} onChange={setExactSize} label={`Ajustar imágenes a la medida marcada (±${tol} px)`} />
+              <Toggle checked={exactSize} onChange={(v) => { setExactSize(v); setRows((p) => p.map((r) => ({ ...r, out: undefined }))); }} label={`Ajustar imágenes a la medida marcada (±${tol} px)`} />
             </div>
             {zipPct !== null && <ProgressBar value={zipPct / 100} label={`Empaquetando… ${zipPct.toFixed(0)}%`} />}
             <div className="space-y-2">
@@ -273,8 +313,10 @@ export function ValidateView() {
                       <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center gap-2">
                           <StatusBadge status={status} />
-                          <span className="break-all text-[12px] text-slate-100">{r.file.name}</span>
+                          <span className="break-all text-[12px] text-slate-100">{curName(r)}</span>
+                          {r.rename && !r.editing && <span className="chip !py-0 !text-[9px] text-cyan-200">corregido</span>}
                         </div>
+                        {r.rename && <p className="break-all text-[10px] text-slate-500">Original: {r.file.name}</p>}
                         {r.loading ? (
                           <p className="mt-1 inline-flex items-center gap-1 font-mono text-[11px] text-slate-400">
                             <Loader2 className="h-3 w-3 animate-spin" /> leyendo…
@@ -306,6 +348,14 @@ export function ValidateView() {
                             <Wand2 className="h-3 w-3" /> A {c?.client?.requiredFps} fps
                           </button>
                         )}
+                        <div className="flex gap-1">
+                          <button type="button" className="btn-ghost !px-2 !py-1" title="Corregir el nombre" onClick={() => (r.editing ? finishEdit(r) : patch(r.id, { rename: curName(r), editing: true, out: undefined }))}>
+                            <Pencil className="h-3.5 w-3.5" />
+                          </button>
+                          <button type="button" className="btn-ghost !px-2 !py-1" title="Descargar esta pieza con el nombre final y la medida ajustada" disabled={!r.info} onClick={() => void downloadOne(r)}>
+                            <Download className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
                         <button type="button" className="p-1 text-slate-500 hover:text-red-300" onClick={() => setRows((p) => p.filter((x) => x.id !== r.id))} title="Quitar">
                           <Trash2 className="h-3.5 w-3.5" />
                         </button>
@@ -316,6 +366,33 @@ export function ValidateView() {
                         <ProgressBar value={r.fixing.p} label={r.fixing.label} />
                       </div>
                     )}
+                    {r.editing && (
+                      <div className="mt-2 flex flex-wrap gap-2">
+                        <input
+                          className="input !py-1.5 min-w-0 flex-1 font-mono text-[12px]"
+                          value={r.rename ?? ''}
+                          autoFocus
+                          onChange={(e) => patch(r.id, { rename: e.target.value, out: undefined })}
+                          onKeyDown={(e) => e.key === 'Enter' && finishEdit(r)}
+                        />
+                        {c?.suggestedName && c.suggestedName !== curName(r) && (
+                          <button type="button" className="btn-ghost !py-1.5 text-xs" onClick={() => patch(r.id, { rename: c.suggestedName, out: undefined })}>
+                            <ClipboardCheck className="h-3.5 w-3.5" /> Usar sugerido
+                          </button>
+                        )}
+                        <button type="button" className="btn-ghost !py-1.5 text-xs" title="Volver al nombre original" onClick={() => patch(r.id, { rename: undefined, editing: false, out: undefined })}>
+                          <RotateCcw className="h-3.5 w-3.5" />
+                        </button>
+                        <button type="button" className="btn-primary !py-1.5 text-xs" onClick={() => finishEdit(r)}>
+                          Listo
+                        </button>
+                      </div>
+                    )}
+                    {r.out && (
+                      <p className={`mt-2 rounded-lg border px-2 py-1 font-mono text-[11px] ${r.out.exact ? 'border-ok/30 bg-ok/10 text-emerald-300' : 'border-warn/30 bg-warn/10 text-amber-200'}`}>
+                        {r.out.exact ? '✔' : '✘'} Entregada en {r.out.outW}×{r.out.outH} · {r.out.note}
+                      </p>
+                    )}
                     {c && c.issues.length > 0 && (
                       <ul className="mt-2 space-y-0.5">
                         {c.issues.map((i) => (
@@ -325,7 +402,7 @@ export function ValidateView() {
                         ))}
                       </ul>
                     )}
-                    {useSuggested && c?.suggestedName && c.suggestedName !== r.file.name && (
+                    {!r.rename && useSuggested && c?.suggestedName && c.suggestedName !== r.file.name && (
                       <p className="mt-1 flex items-center gap-1 text-[10px] text-emerald-300">
                         <ClipboardCheck className="h-3 w-3" /> En el ZIP se guardará como el nombre sugerido.
                       </p>
