@@ -14,12 +14,12 @@ import type { Client } from './core/naming';
 import { learn } from './core/naming';
 import { findClient, loadClients, loadTolerance, saveClients, saveTolerance } from './core/clients';
 
-export type Tab = 'naming' | 'validate' | 'qc' | 'convert' | 'images' | 'presets' | 'clients';
+export type Tab = 'naming' | 'validate' | 'qc' | 'convert' | 'images' | 'presets' | 'clients' | 'broadsign';
 export type Role = 'ejecutivo' | 'programador';
 
 export const ROLE_TABS: Record<Role, Tab[]> = {
-  ejecutivo: ['naming', 'qc', 'clients'],
-  programador: ['validate', 'qc', 'convert', 'images', 'presets', 'clients'],
+  ejecutivo: ['naming', 'qc', 'broadsign', 'clients'],
+  programador: ['validate', 'qc', 'convert', 'images', 'broadsign', 'presets', 'clients'],
 };
 
 export interface Toast {

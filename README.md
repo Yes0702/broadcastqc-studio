@@ -19,6 +19,10 @@ AAMMDD_CLIENTE_DESCRIPCIÓN PANTALLA_(ANCHOxALTO).ext
 
 **Clientes y pantallas.** Cada cliente guarda su código, sus pantallas con medidas, los fps obligatorios, las duraciones permitidas y las notas. La app “aprende” sola: cada entrega suma campañas y pantallas nuevas, y las pantallas más usadas se proponen primero. Los datos viven en el navegador; usa **Exportar/Importar** para que todo el equipo comparta las mismas medidas.
 
+**Pantallas Broadsign.** Carga el *Loop Snapshot Report* exportado en CSV desde Broadsign Control Administrator. Broadsign no trae la resolución en ese reporte, así que la medida de cada frame se deduce de HH/VV en el nombre de la pantalla, del tipo de frame (P1 = completa, P2.1/P2.2 = media pantalla, Banner) y de las medidas registradas del cliente. Muestra las medidas por formato de todos los clientes o de uno, descarga el inventario en Excel, guarda las medidas en el cliente y marca los artes programados en un frame de otra medida (cuando el nombre del arte trae la medida, p. ej. “960 X 1080”).
+
+**Importar pantallas desde Excel o CSV.** En “Clientes y pantallas” se puede cargar una parrilla .xlsx o .csv: se leen los nombres de Broadsign con la medida (`INS_BOG_Cliente_Tienda_LED 2X2 (512x512)`) o una tabla con columna RESOLUCIÓN, y cada hoja se asigna a un cliente.
+
 ## Qué detecta
 
 | Área | Detección | Cómo |

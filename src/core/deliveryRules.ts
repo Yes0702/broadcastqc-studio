@@ -91,6 +91,8 @@ export function checkDelivery(
   const client = code ? findClient(clients, code) : undefined;
   if (code && !client) {
     issues.push(issue({ severity: 'warning', category: 'nomenclatura', title: `Cliente "${code}" no registrado`, detail: 'Agrégalo en Clientes y pantallas para validar sus medidas y reglas (fps, duraciones).' }));
+  } else if (client && code && code.trim().toUpperCase() !== client.code.toUpperCase()) {
+    issues.push(issue({ severity: 'warning', category: 'nomenclatura', title: 'Cliente escrito distinto', detail: `Dice "${code}" y el estándar es "${client.code}". Se reconoció, pero conviene unificar el nombre.`, fixable: true }));
   }
 
   // ---------- Pantalla / campaña ----------
@@ -173,7 +175,7 @@ export function checkDelivery(
       : parsed && withinTolerance(w, h, parsed.marked.width, parsed.marked.height, tolerance)
         ? markingText(parsed.marked.width, parsed.marked.height, useHHVV, 0)
         : markingText(w, h, useHHVV, tolerance);
-    suggestedName = buildName({ date, clientCode: code, description: campaign ?? '', screen: screenName, marking: mark, ext: ext || parsed?.ext || '' });
+    suggestedName = buildName({ date, clientCode: client?.code ?? code, description: campaign ?? '', screen: screenName, marking: mark, ext: ext || parsed?.ext || '' });
   }
   const nameIssues = issues.filter((i) => i.category === 'nomenclatura' && i.severity !== 'info');
   if (suggestedName && suggestedName !== filename && nameIssues.length) {

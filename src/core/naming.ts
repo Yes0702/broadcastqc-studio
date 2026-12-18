@@ -58,7 +58,9 @@ export function cleanCode(s: string): string {
   return s
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
-    .replace(/[^A-Za-z0-9&-]+/g, '')
+    .replace(/[^A-Za-z0-9&\- ]+/g, '')
+    .replace(/\s+/g, ' ')
+    .replace(/^\s+/, '')
     .toUpperCase();
 }
 
@@ -71,6 +73,14 @@ export function norm(s: string): string {
     .replace(/\s+/g, ' ')
     .trim()
     .toUpperCase();
+}
+
+/** Clave flexible para reconocer un cliente escrito de varias formas: "Droguerías Colsubsidio" = "DrogueriaColsubsidio". */
+export function clientKey(s: string): string {
+  return norm(s)
+    .split(' ')
+    .map((w) => w.replace(/S$/, ''))
+    .join('');
 }
 
 export function dateCode(d: Date): string {
@@ -107,7 +117,7 @@ export function markingText(w: number, h: number, useHHVV: boolean, tolerance: n
 
 export function buildName(p: { date: Date; clientCode: string; description: string; screen?: string; marking: string; ext: string }): string {
   const desc = [cleanText(p.description), p.screen ? cleanText(p.screen) : ''].filter(Boolean).join(' ');
-  return `${dateCode(p.date)}_${cleanCode(p.clientCode)}_${desc}_(${p.marking})${p.ext ? `.${p.ext.toLowerCase()}` : ''}`;
+  return `${dateCode(p.date)}_${cleanCode(p.clientCode).trim()}_${desc}_(${p.marking})${p.ext ? `.${p.ext.toLowerCase()}` : ''}`;
 }
 
 export function parseName(filename: string): ParsedName | null {

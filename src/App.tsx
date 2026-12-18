@@ -1,9 +1,10 @@
 import type { ReactNode } from 'react';
-import { Building2, FileCheck2, Images, ScanSearch, SlidersHorizontal, Tags, Wand2 } from 'lucide-react';
+import { Building2, MonitorSmartphone, FileCheck2, Images, ScanSearch, SlidersHorizontal, Tags, Wand2 } from 'lucide-react';
 import { ROLE_TABS, setTab, useStore, type Tab } from './store';
 import { NamingView } from './components/NamingView';
 import { ValidateView } from './components/ValidateView';
 import { ClientsView } from './components/ClientsView';
+import { BroadsignView } from './components/BroadsignView';
 import { Header } from './components/Header';
 import { QCView } from './components/QCView';
 import { ConvertView } from './components/ConvertView';
@@ -18,6 +19,7 @@ const TABS: { id: Tab; label: string; short: string; icon: ReactNode }[] = [
   { id: 'convert', label: 'Convertir video', short: 'Convertir', icon: <Wand2 className="h-5 w-5" /> },
   { id: 'images', label: 'Imágenes en lote', short: 'Imágenes', icon: <Images className="h-5 w-5" /> },
   { id: 'presets', label: 'Perfiles y criterios', short: 'Perfiles', icon: <SlidersHorizontal className="h-5 w-5" /> },
+  { id: 'broadsign', label: 'Pantallas Broadsign', short: 'Broadsign', icon: <MonitorSmartphone className="h-5 w-5" /> },
   { id: 'clients', label: 'Clientes y pantallas', short: 'Clientes', icon: <Building2 className="h-5 w-5" /> },
 ];
 
@@ -58,6 +60,9 @@ export default function App() {
         </div>
         <div hidden={tab !== 'validate'}>
           <ValidateView />
+        </div>
+        <div hidden={tab !== 'broadsign'}>
+          <BroadsignView />
         </div>
         <div hidden={tab !== 'clients'}>
           <ClientsView />

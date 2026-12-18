@@ -16,7 +16,7 @@ export function ClientPicker({ value, onChange }: { value?: string; onChange: (i
   const sorted = [...clients].sort((a, b) => b.uses - a.uses || a.code.localeCompare(b.code));
 
   const create = () => {
-    const c = cleanCode(code);
+    const c = cleanCode(code).trim();
     if (!c) return toast('Escribe el código del cliente (p. ej. KFC).', 'warn');
     if (findClient(clients, c)) return toast(`El cliente ${c} ya existe.`, 'warn');
     const client: Client = { ...newClient(c, name.trim() || c), requiredFps: fps ? +fps : undefined };
