@@ -166,9 +166,26 @@ export function matchFormats(formats: ClientFormat[], w: number, h: number, tol:
 }
 
 /** Busca un nombre de pantalla conocido dentro de un texto (nombre original o descripción). */
+/** Formato que es solo una medida (sin pantalla ni ubicación): "HH", "VV", "1000x800". */
+export function isMeasureOnly(f: { name: string }): boolean {
+  return !f.name.trim() || /^(HH|VV|\d{2,5}\s*X\s*\d{2,5})$/i.test(norm(f.name));
+}
+
+/** Etiqueta de una medida sin nombre: HH, VV o 1000x800. */
+export function measureLabel(w: number, h: number, useHHVV = true): string {
+  if (useHHVV && w === HH.width && h === HH.height) return 'HH';
+  if (useHHVV && w === VV.width && h === VV.height) return 'VV';
+  return `${w}x${h}`;
+}
+
+/** Solo los formatos que tienen nombre de pantalla, ubicación o referencia. */
+export function namedFormats(formats: ClientFormat[]): ClientFormat[] {
+  return formats.filter((f) => !isMeasureOnly(f));
+}
+
 export function findScreenInText(text: string, formats: ClientFormat[]): ClientFormat | undefined {
   const t = ` ${norm(text)} `;
-  return [...formats]
+  return namedFormats(formats)
     .sort((a, b) => b.name.length - a.name.length)
     .find((f) => f.name && t.includes(` ${norm(f.name)} `));
 }
@@ -176,7 +193,7 @@ export function findScreenInText(text: string, formats: ClientFormat[]): ClientF
 /** Separa la pantalla del final de la descripción si coincide con un formato conocido. */
 export function splitScreen(description: string, formats: ClientFormat[]): { campaign: string; screen?: ClientFormat } {
   const d = norm(description);
-  const hit = [...formats]
+  const hit = namedFormats(formats)
     .sort((a, b) => b.name.length - a.name.length)
     .find((f) => f.name && (d === norm(f.name) || d.endsWith(` ${norm(f.name)}`)));
   if (!hit) return { campaign: description.trim() };
@@ -189,8 +206,14 @@ export function splitScreen(description: string, formats: ClientFormat[]): { cam
 export function learn(client: Client, campaign: string | undefined, screens: { name: string; width: number; height: number }[]): Client {
   const formats = client.formats.map((f) => ({ ...f }));
   for (const s of screens) {
-    const name = cleanText(s.name);
-    if (!name) continue;
+    const name = cleanText(s.name) || measureLabel(s.width, s.height, client.useHHVV);
+    if (isMeasureOnly({ name })) {
+      // Una medida sin nombre: basta con que el cliente ya tenga esas dimensiones.
+      const same = formats.find((f) => f.width === s.width && f.height === s.height);
+      if (same) same.uses += 1;
+      else formats.push({ name: measureLabel(s.width, s.height, client.useHHVV), width: s.width, height: s.height, uses: 1 });
+      continue;
+    }
     const existing = formats.find((f) => norm(f.name) === norm(name));
     if (existing) existing.uses += 1;
     else formats.push({ name, width: s.width, height: s.height, uses: 1 });

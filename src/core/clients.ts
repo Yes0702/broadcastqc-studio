@@ -1,9 +1,25 @@
-import { clientKey, norm, type Client } from './naming';
+import { clientKey, norm, type Client, type ClientFormat } from './naming';
 
 const KEY = 'bqc.clients.v1';
 const TOL_KEY = 'bqc.tolerance.v1';
 
 const now = () => new Date().toISOString();
+
+/** Formatos solo con medida: 'HH' = 1920x1080, 'VV' = 1080x1920, o 'ANCHOxALTO'. */
+function measures(...list: string[]): ClientFormat[] {
+  return list.map((m) => {
+    const t = m.trim().toUpperCase();
+    if (t === 'HH') return { name: 'HH', width: 1920, height: 1080, uses: 1 };
+    if (t === 'VV') return { name: 'VV', width: 1080, height: 1920, uses: 1 };
+    const [w, h] = t.split('X').map(Number);
+    return { name: `${w}x${h}`, width: w, height: h, uses: 1 };
+  });
+}
+
+/** Cliente de ejemplo que solo tiene medidas. */
+function measuresClient(code: string, name: string, list: string[], notes = ''): Client {
+  return { id: `seed-${code.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`, name, code, durations: [], useHHVV: true, formats: measures(...list), campaigns: [], notes, uses: 0, updatedAt: now() };
+}
 
 /** Clientes de ejemplo: BOSI con las pantallas del ZIP de muestra, KFC (15 fps) y TIGO (LED, por completar). */
 export const SEED_CLIENTS: Client[] = [
@@ -13,17 +29,9 @@ export const SEED_CLIENTS: Client[] = [
     code: 'BOSI',
     durations: [],
     useHHVV: true,
-    formats: [
-      { name: 'LA 10', width: 768, height: 512, uses: 1 },
-      { name: 'TESORO', width: 1000, height: 800, uses: 1 },
-      { name: 'CHIPICHAPE', width: 1000, height: 800, uses: 1 },
-      { name: 'VILLAVICENCIO', width: 960, height: 768, uses: 1 },
-      { name: 'VIVA ENVIGADO', width: 1200, height: 800, uses: 1 },
-      { name: 'PARQUE ARBOLEDA', width: 800, height: 800, uses: 1 },
-      { name: 'SANTA FE', width: 1153, height: 769, uses: 1 },
-    ],
+    formats: measures('1000x800', '960x768', '768x512', '1200x800', '800x800', '1153x769'),
     campaigns: ['20% CON ADDI SOLO HOY'],
-    notes: 'Medidas tomadas de la entrega 261218.',
+    notes: 'Solo medidas de referencia (sin localidades). Tomadas de la entrega 261218.',
     uses: 1,
     updatedAt: now(),
   },
@@ -137,17 +145,52 @@ export const SEED_CLIENTS: Client[] = [
     uses: 1,
     updatedAt: now(),
   },
+  measuresClient('AERIE', 'Aerie', ['1000x800', '960x768']),
+  measuresClient('AIRPLANE', 'Airplane', ['VV']),
+  measuresClient('AL CARBON ASADOS', 'Al Carbón Asados', ['HH']),
+  measuresClient('ALEVILLA DECORACIONES', 'Alevilla Decoraciones', ['HH']),
+  measuresClient('ALFA', 'ALFA', ['HH', 'VV', '600x1200', '768x384', '768x512', '3840x2160', '1024x640', '672x840', '1344x1008', '800x1000']),
+  measuresClient('ALICO', 'Alico', ['HH', '400x600']),
+  measuresClient('ALMA LUNA', 'Alma Luna', ['422x637'], 'En el nombre del archivo va ALMA LUNA (con espacio): el guion bajo separa las partes del nombre.'),
+  measuresClient('ALPINA', 'Alpina', ['VV', '3412x1920']),
+  measuresClient('AMERICAN EAGLE', 'American Eagle', ['1154x962', '770x1153', '1152x1344']),
+  measuresClient('AMERICANINO', 'Americanino', ['VV', 'HH', '640x320', '3840x1080', '573x966', '256x640', '600x800', '384x256']),
+  measuresClient('AMERIKAN CASH', 'Amerikan Cash', ['HH', 'VV']),
+  measuresClient('ANAVA', 'ANAVA - Link Group', ['HH'], 'Link Group.'),
+  measuresClient('ANDERCOL', 'Andercol', ['VV']),
+  measuresClient('ATENEA', 'Atenea', ['384x770', '384x768', 'VV', '1154x962', '256x986', '256x768'], '384x770 y 384x768 están dentro de la tolerancia de ±5 px entre sí.'),
+  measuresClient('ATLETICO NACIONAL', 'Atlético Nacional', ['HH', '512x576']),
+  measuresClient('AVA', 'Ava', ['HH', 'VV']),
+  measuresClient('AVIATUR', 'Aviatur', ['256x385']),
 ];
 
 /** Sube este número al agregar clientes de ejemplo nuevos: se suman una sola vez a quien ya tenía la lista guardada. */
-const SEED_VERSION = 3;
+const SEED_VERSION = 4;
 const SEED_KEY = 'bqc.clients.seed';
 const FIX_KEY = 'bqc.clients.fix';
 
 /** Correcciones puntuales de datos de ejemplo ya guardados (solo si siguen con el valor viejo). */
 function applyFixes(list: Partial<Client>[]): boolean {
-  if (Number(localStorage.getItem(FIX_KEY) ?? 0) >= 1) return false;
+  const done = Number(localStorage.getItem(FIX_KEY) ?? 0);
+  if (done >= 2) return false;
   let changed = false;
+  // 2: BOSI queda solo con medidas de referencia (sin nombres de localidades).
+  const bosi = list.find((c) => c.code?.toUpperCase() === 'BOSI');
+  if (bosi?.formats?.some((f) => !/^(HH|VV|\d+x\d+)$/i.test(f.name))) {
+    const byDims = new Map<string, ClientFormat>();
+    for (const f of bosi.formats) {
+      const k = `${f.width}x${f.height}`;
+      const cur = byDims.get(k);
+      if (cur) cur.uses += f.uses;
+      else byDims.set(k, { name: f.width === 1920 && f.height === 1080 ? 'HH' : f.width === 1080 && f.height === 1920 ? 'VV' : k, width: f.width, height: f.height, uses: f.uses });
+    }
+    bosi.formats = [...byDims.values()];
+    changed = true;
+  }
+  if (done >= 1) {
+    localStorage.setItem(FIX_KEY, '2');
+    return changed;
+  }
   const col = list.find((c) => c.code?.toUpperCase() === 'DROGUERIAS COLSUBSIDIO');
   if (col?.formats) {
     const old = col.formats.find((f) => f.name === 'UNICENTRO LED' && f.width === 400 && f.height === 800);
@@ -166,7 +209,7 @@ function applyFixes(list: Partial<Client>[]): boolean {
       changed = true;
     }
   }
-  localStorage.setItem(FIX_KEY, '1');
+  localStorage.setItem(FIX_KEY, '2');
   return changed;
 }
 
@@ -175,7 +218,7 @@ export function loadClients(): Client[] {
     const raw = localStorage.getItem(KEY);
     if (!raw) {
       localStorage.setItem(SEED_KEY, String(SEED_VERSION));
-      localStorage.setItem(FIX_KEY, '1');
+      localStorage.setItem(FIX_KEY, '2');
       return SEED_CLIENTS;
     }
     const list = JSON.parse(raw) as Partial<Client>[];

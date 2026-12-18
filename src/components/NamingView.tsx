@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Archive, Copy, FileSignature, Loader2, Trash2, Wand2, Lightbulb, Download } from 'lucide-react';
 import type { QCIssue } from '../types';
-import { buildName, cleanText, dateCode, findScreenInText, formatDateEs, markingText, matchFormats, norm, splitExt, withinTolerance, type Client } from '../core/naming';
+import { buildName, cleanText, dateCode, findScreenInText, formatDateEs, markingText, matchFormats, namedFormats, norm, splitExt, withinTolerance, type Client } from '../core/naming';
 import { readMediaInfo, isImageName, isVideoName, type MediaInfo } from '../core/mediaInfo';
 import { checkDelivery } from '../core/deliveryRules';
 import { convertForClientFps } from '../core/convert';
@@ -39,9 +39,11 @@ function suggest(client: Client | undefined, allFormats: Client['formats'], file
   const own = client?.formats ?? [];
   const byName = findScreenInText(splitExt(file.name).base, own) ?? findScreenInText(splitExt(file.name).base, allFormats);
   if (byName && withinTolerance(info.width, info.height, byName.width, byName.height, tol)) return { screen: byName.name, w: byName.width, h: byName.height };
+  // Medida registrada más cercana (con o sin nombre de pantalla).
   const byDims = matchFormats(own, info.width, info.height, tol);
-  if (byDims.length === 1) return { screen: byDims[0].name, w: byDims[0].width, h: byDims[0].height };
-  if (byDims.length > 1) return { screen: '', w: byDims[0].width, h: byDims[0].height };
+  const namedDims = namedFormats(byDims);
+  if (namedDims.length === 1 && namedDims.length === byDims.length) return { screen: namedDims[0].name, w: namedDims[0].width, h: namedDims[0].height };
+  if (byDims.length) return { screen: '', w: byDims[0].width, h: byDims[0].height };
   return { screen: byName?.name ?? '', w: info.width, h: info.height };
 }
 
@@ -110,14 +112,14 @@ export function NamingView() {
     const info = r.fixed ? { ...r.info, fps: r.fixed.fps } : r.info;
     const res = checkDelivery(name, info, clients, tol).issues.filter((i) => i.title !== 'Nombre sugerido' && i.title !== 'Fecha de la pieza');
     if (!campaign.trim()) res.unshift({ id: `nc-${r.id}`, severity: 'critical', category: 'nomenclatura', title: 'Falta la descripción', detail: 'Escribe la descripción de la campaña o pieza.' });
-    if (!r.screen.trim() && client && client.formats.length) {
-      const cands = matchFormats(client.formats, r.info.width, r.info.height, tol).map((f) => f.name);
+    if (!r.screen.trim() && client && namedFormats(client.formats).length) {
+      const cands = matchFormats(namedFormats(client.formats), r.info.width, r.info.height, tol).map((f) => f.name);
       res.unshift({
         id: `ns-${r.id}`,
         severity: 'warning',
         category: 'nomenclatura',
         title: 'Falta la pantalla',
-        detail: cands.length > 1 ? `La medida sirve para ${cands.join(' o ')}. Escribe cuál es.` : cands.length ? `Probablemente ${cands[0]}.` : `Ninguna pantalla registrada de ${client.code} mide ${r.info.width}×${r.info.height}. Escribe el nombre y se aprenderá.`,
+        detail: cands.length > 1 ? `La medida sirve para ${cands.join(' o ')}. Escribe cuál es.` : cands.length ? `Probablemente ${cands[0]}.` : `Ninguna pantalla registrada de ${client.code} mide ${r.info.width}×${r.info.height}. Escribe el nombre si aplica.`,
       });
     }
     if (r.info.error) res.push({ id: `er-${r.id}`, severity: 'warning', category: 'tecnico', title: 'Lectura parcial', detail: r.info.error });
@@ -133,7 +135,7 @@ export function NamingView() {
     learnFromDelivery(
       client.code,
       campaign,
-      rows.filter((r) => r.screen.trim() && r.markW && r.markH).map((r) => ({ name: r.screen, width: r.markW!, height: r.markH! })),
+      rows.filter((r) => r.markW && r.markH).map((r) => ({ name: r.screen, width: r.markW!, height: r.markH! })),
     );
   };
 
@@ -210,7 +212,7 @@ export function NamingView() {
     }
   };
 
-  const screensForSelect = client?.formats ?? [];
+  const screensForSelect = namedFormats(client?.formats ?? []);
 
   return (
     <div className="grid gap-4 lg:grid-cols-[380px_minmax(0,1fr)]">
@@ -235,7 +237,8 @@ export function NamingView() {
                   <Lightbulb className="h-3.5 w-3.5 text-warn" /> Lo que sé de {client.code}
                 </p>
                 <p>
-                  {client.formats.length} pantalla(s) registradas · {client.campaigns.length} campaña(s) previas
+                  {client.formats.length ? `Medidas: ${[...new Set(client.formats.map((f) => (client.useHHVV && f.width === 1920 && f.height === 1080 ? 'HH' : client.useHHVV && f.width === 1080 && f.height === 1920 ? 'VV' : `${f.width}×${f.height}`)))].join(', ')}` : 'Sin medidas registradas'}
+                  {namedFormats(client.formats).length ? ` · ${namedFormats(client.formats).length} pantalla(s) con nombre` : ''} · {client.campaigns.length} campaña(s) previas
                   {client.requiredFps ? ` · videos a ${client.requiredFps} fps obligatorio` : ''}
                   {client.useHHVV ? ' · usa (HH)/(VV)' : ''}
                 </p>
@@ -246,7 +249,14 @@ export function NamingView() {
               <div className="rounded-xl border border-accent/20 bg-accent/5 p-3">
                 <p className="label !mb-1">Vista previa del nombre</p>
                 <p className="break-all font-mono text-[12px] text-cyan-200">
-                  {buildName({ date: dateObj, clientCode: client.code, description: campaign || 'DESCRIPCIÓN', screen: 'PANTALLA', marking: '1920x1080', ext: 'jpg' })}
+                  {buildName({
+                    date: dateObj,
+                    clientCode: client.code,
+                    description: campaign || 'DESCRIPCIÓN',
+                    screen: namedFormats(client.formats).length ? 'PANTALLA' : undefined,
+                    marking: client.formats[0] ? markingText(client.formats[0].width, client.formats[0].height, client.useHHVV, 0) : '1920x1080',
+                    ext: 'jpg',
+                  })}
                 </p>
               </div>
             )}

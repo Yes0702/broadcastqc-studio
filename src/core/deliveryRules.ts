@@ -59,7 +59,7 @@ export function checkDelivery(
         severity: 'critical',
         category: 'nomenclatura',
         title: 'Nombre fuera de la nomenclatura',
-        detail: 'Debe ser AAMMDD_CLIENTE_DESCRIPCIÓN PANTALLA_(ANCHOxALTO), por ejemplo 261218_BOSI_20% CON ADDI SOLO HOY SANTA FE_(1153x769).jpg. Para 1920×1080 se puede marcar (HH) y para 1080×1920 (VV).',
+        detail: 'Debe ser AAMMDD_CLIENTE_DESCRIPCIÓN_(ANCHOxALTO), por ejemplo 261218_BOSI_20% CON ADDI SOLO HOY_(1153x769).jpg. Para 1920×1080 se puede marcar (HH) y para 1080×1920 (VV).',
         fixable: true,
       }),
     );
@@ -137,7 +137,8 @@ export function checkDelivery(
       issues.push(issue({ severity: 'warning', category: 'nomenclatura', title: `Medida distinta a la registrada para ${screen.name}`, detail: `${screen.name} está registrada como ${screen.width}×${screen.height} y el archivo está marcado ${mw}×${mh}.` }));
     }
     if (client && !screen && !formats.some((f) => withinTolerance(mw, mh, f.width, f.height, tolerance)) && formats.length) {
-      issues.push(issue({ severity: 'info', category: 'nomenclatura', title: 'Medida nueva para el cliente', detail: `${client.code} no tiene registrada una pantalla de ${mw}×${mh}. Se aprenderá al confirmar.` }));
+      const known = [...new Set(formats.map((f) => `${f.width}×${f.height}`))].join(', ');
+      issues.push(issue({ severity: 'warning', category: 'nomenclatura', title: `Medida no registrada para ${client.code}`, detail: `${mw}×${mh} no está entre las medidas de ${client.code} (${known}). Si es una pantalla nueva, se agrega al aprender o en Clientes y pantallas.` }));
     }
   }
 

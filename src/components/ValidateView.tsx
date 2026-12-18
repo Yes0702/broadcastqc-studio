@@ -203,10 +203,8 @@ export function ValidateView() {
       const c = checks.get(r.id);
       if (!c?.client || !c.parsed || statusOf(r) === 'rejected') continue;
       const entry = byClient.get(c.client.code) ?? { campaign: c.campaign, screens: [] };
-      if (c.screenName || c.parsed.description) {
-        const name = c.screenName ?? '';
-        if (name) entry.screens.push({ name, width: c.parsed.marked.width, height: c.parsed.marked.height });
-      }
+      // Con pantalla se guarda su nombre; sin pantalla queda solo la medida.
+      entry.screens.push({ name: c.screenName ?? '', width: c.parsed.marked.width, height: c.parsed.marked.height });
       byClient.set(c.client.code, entry);
     }
     byClient.forEach((v, code) => learnFromDelivery(code, v.campaign, v.screens));
