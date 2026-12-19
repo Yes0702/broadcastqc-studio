@@ -1,4 +1,5 @@
 import { clientKey, norm, type Client, type ClientFormat } from './naming';
+import NETWORK from './networkClients.json';
 
 const KEY = 'bqc.clients.v1';
 const TOL_KEY = 'bqc.tolerance.v1';
@@ -164,8 +165,48 @@ export const SEED_CLIENTS: Client[] = [
   measuresClient('AVIATUR', 'Aviatur', ['256x385']),
 ];
 
+interface NetSeed {
+  /** Nombre como aparece en Broadsign. */
+  n: string;
+  /** Código para el nombre del archivo. */
+  c: string;
+  /** Medidas: HH, VV o ANCHOxALTO. */
+  m: string[];
+  /** Pantallas por país. */
+  p: Record<string, number>;
+}
+
+/**
+ * Clientes de toda la red (Loop Snapshot de Broadsign, diciembre 2026): solo medidas y países.
+ * Si el cliente ya existe, se le suman las medidas que no tenga y los países; no se borra nada.
+ */
+function mergeNetwork(list: Partial<Client>[]): void {
+  for (const e of NETWORK as unknown as NetSeed[]) {
+    const countries = Object.keys(e.p);
+    const where = Object.entries(e.p)
+      .map(([c, n]) => `${n} en ${c}`)
+      .join(', ');
+    const found = findClient(list as Client[], e.c) ?? findClient(list as Client[], e.n);
+    if (found) {
+      const formats = found.formats ?? [];
+      const add = measures(...e.m).filter((m) => !formats.some((f) => f.width === m.width && f.height === m.height));
+      found.formats = [...formats, ...add];
+      found.countries = [...new Set([...(found.countries ?? []), ...countries])];
+    } else {
+      list.push({ ...measuresClient(e.c, e.n, e.m, `Red Broadsign: ${where} pantalla(s).`), id: `net-${e.c.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`, countries });
+    }
+  }
+}
+
+/** Lista inicial: clientes de ejemplo + toda la red. */
+function initialClients(): Client[] {
+  const list: Partial<Client>[] = SEED_CLIENTS.map((c) => ({ ...c, formats: c.formats.map((f) => ({ ...f })) }));
+  mergeNetwork(list);
+  return list as Client[];
+}
+
 /** Sube este número al agregar clientes de ejemplo nuevos: se suman una sola vez a quien ya tenía la lista guardada. */
-const SEED_VERSION = 4;
+const SEED_VERSION = 5;
 const SEED_KEY = 'bqc.clients.seed';
 const FIX_KEY = 'bqc.clients.fix';
 
@@ -219,11 +260,13 @@ export function loadClients(): Client[] {
     if (!raw) {
       localStorage.setItem(SEED_KEY, String(SEED_VERSION));
       localStorage.setItem(FIX_KEY, '2');
-      return SEED_CLIENTS;
+      return initialClients();
     }
     const list = JSON.parse(raw) as Partial<Client>[];
-    if (Number(localStorage.getItem(SEED_KEY) ?? 1) < SEED_VERSION) {
+    const seedDone = Number(localStorage.getItem(SEED_KEY) ?? 1);
+    if (seedDone < SEED_VERSION) {
       for (const seed of SEED_CLIENTS) if (!list.some((c) => c.code?.toUpperCase() === seed.code)) list.push(seed);
+      if (seedDone < 5) mergeNetwork(list);
       localStorage.setItem(SEED_KEY, String(SEED_VERSION));
       localStorage.setItem(KEY, JSON.stringify(list));
     }
@@ -243,7 +286,7 @@ export function loadClients(): Client[] {
       updatedAt: c.updatedAt ?? now(),
     }));
   } catch {
-    return SEED_CLIENTS;
+    return initialClients();
   }
 }
 

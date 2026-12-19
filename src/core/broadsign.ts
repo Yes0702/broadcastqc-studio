@@ -153,7 +153,7 @@ const NAME_PREFIX = new Set(['INS', 'INST', 'ENM', 'EVE', 'EVENTO', 'MEX', 'LBS'
 const FOREIGN: Record<string, string> = { CL: 'Chile', CH: 'Chile', CHI: 'Chile', CHILEMEDIA: 'Chile', EC: 'Ecuador', ECU: 'Ecuador', MX: 'México', MEX: 'México', CDMX: 'México', PE: 'Perú', CR: 'Costa Rica', GDL: 'México', MTY: 'México', UIO: 'Ecuador', GYE: 'Ecuador', LIM: 'Perú', SCL: 'Chile' };
 /** Códigos de ciudad o región de Colombia que aparecen antes del cliente (no son el cliente). PER = Pereira, no Perú. */
 const GEO = new Set(
-  'BOG PER MED MDE CAL CALI BAQ BAR BARR BQR BUC BGA CTG CART CARTG CAR CUC MNZ MAN ARM IBG VILL VIL VVC SAN STM SMR STO MNT MON CLO PAS NEI NEIVA HUI POP PEI TOL TUL TUN VAL VALL VDP YOP BOY SIN MZL SOA CHIA SM R0 R1 R2 R3 R4'.split(' '),
+  'BOG PER MED MDE CAL CALI BAQ BAR BARR BQR BUC BGA CTG CART CARTG CAR CUC MNZ MAN ARM IBG VILL VIL VVC SAN STM SMR STO MNT MON CLO PAS NEI NEIVA HUI POP PEI TOL TUL TUN VAL VALL VDP YOP BOY SIN MZL SOA CHIA SM R0 R1 R2 R3 R4 AGU BUG CAQ CES CHC COL DUI ENV EYP IBA MAG MAZ MEL MET MTR NAR NVA PAL POPA QUB RCH RHC RIO SMT TIE VCIO VLL VLLV VUP STGO'.split(' '),
 );
 
 const stripAccents = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
@@ -168,7 +168,7 @@ export function unitOwner(name: string): string {
   // SM es Santa Marta en INS_SM_KFC…, pero en ENM_BOG_SM_… es una red de Enmedio.
   while (i < p.length - 1 && !(enm && /^SM$/i.test(p[i])) && (GEO.has(stripAccents(p[i]).toUpperCase()) || FOREIGN[stripAccents(p[i]).toUpperCase()])) i++;
   // "Tiendas_Falabella" → "Tiendas Falabella" (la primera palabra sola no es el cliente).
-  if (/^TIENDAS?$/i.test(p[i] ?? '') && p[i + 1]) return `${p[i]} ${p[i + 1]}`;
+  if (/^(TIENDAS?|CRUZ)$/i.test(p[i] ?? '') && p[i + 1]) return `${p[i]} ${p[i + 1]}`;
   return p[i] ?? name;
 }
 

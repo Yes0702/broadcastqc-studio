@@ -1,8 +1,8 @@
-import { useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { Building2, Download, Monitor, Plus, Ruler, Trash2, Upload, X } from 'lucide-react';
 import type { Client, ClientFormat } from '../core/naming';
 import { aspectLabel, downloadBlob } from '../core/format';
-import { cleanCode, cleanText, isMeasureOnly, measureLabel } from '../core/naming';
+import { cleanCode, cleanText, isMeasureOnly, measureLabel, norm } from '../core/naming';
 import { newClient, findClient } from '../core/clients';
 import { deleteClient, setClients, setTolerance, toast, upsertClient, useStore } from '../store';
 import { Card, Field, Toggle } from './ui';
@@ -99,6 +99,15 @@ export function ClientsView() {
   const tol = useStore((s) => s.tolerancePx);
   const [selId, setSelId] = useState<string | undefined>(clients[0]?.id);
   const [newCode, setNewCode] = useState('');
+  const [q, setQ] = useState('');
+  const [country, setCountry] = useState('');
+  const countries = useMemo(() => [...new Set(clients.flatMap((c) => c.countries ?? []))].sort((a, b) => (a === 'Colombia' ? -1 : b === 'Colombia' ? 1 : a.localeCompare(b))), [clients]);
+  const shown = useMemo(() => {
+    const nq = norm(q);
+    return [...clients]
+      .filter((c) => (!country || c.countries?.includes(country)) && (!nq || norm(`${c.code} ${c.name}`).includes(nq)))
+      .sort((a, b) => a.code.localeCompare(b.code));
+  }, [clients, q, country]);
   const fileInput = useRef<HTMLInputElement>(null);
   const sel = clients.find((c) => c.id === selId) ?? clients[0];
   const save = (patch: Partial<Client>) => sel && upsertClient({ ...sel, ...patch, updatedAt: new Date().toISOString() });
@@ -108,7 +117,7 @@ export function ClientsView() {
       <ImportScreens onImported={(id) => setSelId(id)} />
       <div className="grid gap-4 lg:grid-cols-[320px_minmax(0,1fr)]">
         <div className="space-y-4">
-          <Card title="Clientes" icon={<Building2 className="h-4 w-4 text-accent" />}>
+          <Card title={`Clientes (${shown.length})`} icon={<Building2 className="h-4 w-4 text-accent" />}>
             <div className="mb-3 flex gap-2">
               <input className="input !py-1.5 font-mono uppercase" placeholder="Código nuevo (KFC)" value={newCode} onChange={(e) => setNewCode(e.target.value)} />
               <button
@@ -127,10 +136,21 @@ export function ClientsView() {
                 <Plus className="h-4 w-4" />
               </button>
             </div>
-            <div className="space-y-1.5">
-              {[...clients]
-                .sort((a, b) => a.code.localeCompare(b.code))
-                .map((c) => (
+            <div className="mb-2 flex gap-2">
+              <input className="input !py-1.5" placeholder="Buscar…" value={q} onChange={(e) => setQ(e.target.value)} />
+              {countries.length > 0 && (
+                <select className="input !w-auto !py-1.5" value={country} onChange={(e) => setCountry(e.target.value)} aria-label="País">
+                  <option value="">Todos los países</option>
+                  {countries.map((c) => (
+                    <option key={c} value={c}>
+                      {c}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </div>
+            <div className="max-h-[60vh] space-y-1.5 overflow-y-auto pr-1">
+              {shown.map((c) => (
                   <button
                     type="button"
                     key={c.id}
@@ -144,9 +164,11 @@ export function ClientsView() {
                     <p className="text-[10px] text-slate-400">
                       {c.name !== c.code ? `${c.name} · ` : ''}
                       {c.formats.length} medida(s) · {c.campaigns.length} campaña(s)
+                      {c.countries?.length ? ` · ${c.countries.join(', ')}` : ''}
                     </p>
                   </button>
                 ))}
+              {!shown.length && <p className="text-[11px] text-slate-500">Ningún cliente coincide.</p>}
             </div>
             <div className="mt-3 grid grid-cols-2 gap-2">
               <button

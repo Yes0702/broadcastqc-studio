@@ -50,7 +50,7 @@ export function groupNetwork(units: BsUnit[]): NetClient[] {
       (m) =>
         m.country === e.country &&
         m.units.length >= 3 &&
-        ((m.key.length >= 3 && [...m.names.keys()].some((n) => new RegExp(`^${n.toUpperCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}[\\s\\-#]*\\d`).test(firstName))) ||
+        ((m.key.length >= 3 && [...m.names.keys()].some((n) => new RegExp(`^${n.toUpperCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}([\\s\\-#]*\\d|\\s)`).test(firstName))) ||
           (m.key.length >= 6 && e.key.length >= 6 && lev1(m.key, e.key))),
     );
     if (target) {
