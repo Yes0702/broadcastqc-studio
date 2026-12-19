@@ -238,6 +238,7 @@ export function loadClients(): Client[] {
       formats: c.formats ?? [],
       campaigns: c.campaigns ?? [],
       notes: c.notes ?? '',
+      countries: c.countries,
       uses: c.uses ?? 0,
       updatedAt: c.updatedAt ?? now(),
     }));

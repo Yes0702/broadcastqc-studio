@@ -133,9 +133,81 @@ export function parseLoopSnapshot(text: string): BsSnapshot {
   return snap;
 }
 
+/** HH/HZ/HORIZONTAL = horizontal; VV/VT/VERTICAL = vertical (la última marca del nombre manda). */
 export function orientationOf(unitName: string): Orientation {
-  const all = [...unitName.toUpperCase().matchAll(/(HH|VV)/g)];
-  return all.length ? (all[all.length - 1][1] as Orientation) : '?';
+  const t = unitName.toUpperCase().replace(/[_\-]+/g, ' ');
+  const all = [...t.matchAll(/(?:^|[^A-Z])(HH|VV|HZ|VT|HORIZONTAL|VERTICAL)(?=[^A-Z]|$)/g)];
+  if (!all.length) {
+    // "4X1HH", "5x1VV": la marca va pegada a la configuración.
+    const glued = [...t.matchAll(/\dX\d(HH|VV|HZ|VT)/g)];
+    if (!glued.length) return '?';
+    all.push(glued[glued.length - 1]);
+  }
+  const x = all[all.length - 1][1];
+  return x === 'HH' || x === 'HZ' || x === 'HORIZONTAL' ? 'HH' : 'VV';
+}
+
+// ---------- Cliente y país de cada pantalla (según el nombre del Display Unit) ----------
+
+const NAME_PREFIX = new Set(['INS', 'INST', 'ENM', 'EVE', 'EVENTO', 'MEX', 'LBS', 'CN', 'BTL', 'NS']);
+const FOREIGN: Record<string, string> = { CL: 'Chile', CH: 'Chile', CHI: 'Chile', CHILEMEDIA: 'Chile', EC: 'Ecuador', ECU: 'Ecuador', MX: 'México', MEX: 'México', CDMX: 'México', PE: 'Perú', CR: 'Costa Rica', GDL: 'México', MTY: 'México', UIO: 'Ecuador', GYE: 'Ecuador', LIM: 'Perú', SCL: 'Chile' };
+/** Códigos de ciudad o región de Colombia que aparecen antes del cliente (no son el cliente). PER = Pereira, no Perú. */
+const GEO = new Set(
+  'BOG PER MED MDE CAL CALI BAQ BAR BARR BQR BUC BGA CTG CART CARTG CAR CUC MNZ MAN ARM IBG VILL VIL VVC SAN STM SMR STO MNT MON CLO PAS NEI NEIVA HUI POP PEI TOL TUL TUN VAL VALL VDP YOP BOY SIN MZL SOA CHIA SM R0 R1 R2 R3 R4'.split(' '),
+);
+
+const stripAccents = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+
+/** "INS_BOG_JUAN VALDEZ_ZONA T_4X1 HH" → "JUAN VALDEZ"; "INS_R2_OLIMPICA_BAQ…" → "OLIMPICA". */
+export function unitOwner(name: string): string {
+  const p = name.split('_').map((x) => x.trim()).filter(Boolean);
+  let i = 0;
+  if (i < p.length && (NAME_PREFIX.has(p[i].toUpperCase()) || /^\d{4}$/.test(p[i]))) i++;
+  if (i < p.length && NAME_PREFIX.has(p[i].toUpperCase())) i++;
+  const enm = /^ENM$/i.test(p[0] ?? '');
+  // SM es Santa Marta en INS_SM_KFC…, pero en ENM_BOG_SM_… es una red de Enmedio.
+  while (i < p.length - 1 && !(enm && /^SM$/i.test(p[i])) && (GEO.has(stripAccents(p[i]).toUpperCase()) || FOREIGN[stripAccents(p[i]).toUpperCase()])) i++;
+  // "Tiendas_Falabella" → "Tiendas Falabella" (la primera palabra sola no es el cliente).
+  if (/^TIENDAS?$/i.test(p[i] ?? '') && p[i + 1]) return `${p[i]} ${p[i + 1]}`;
+  return p[i] ?? name;
+}
+
+/** Clave para unir variantes del mismo cliente: "Ford-Signature" = "FORDSIGNATURE" = "Ford Signature 1.1". */
+export function ownerKey(owner: string): string {
+  return stripAccents(owner)
+    .toUpperCase()
+    .replace(/[-\s]*(PILOTO|FASE\s*\d+|\d+\.\d+)$/, '')
+    .replace(/[^A-Z0-9]/g, '');
+}
+
+/** País de la pantalla: código en el nombre (EC, CL, MX, PE…) o en el cliente de Broadsign; sin código = Colombia. */
+export function unitCountry(unit: BsUnit): string {
+  const parts = unit.name.split('_').slice(0, 4).map((x) => stripAccents(x.trim()).toUpperCase());
+  for (const x of parts) if (FOREIGN[x]) return FOREIGN[x];
+  // Con código de ciudad colombiana (BOG, MED, PER = Pereira…) es Colombia, aunque el cliente de Broadsign sea de otro país.
+  if (parts.slice(0, 3).some((x) => GEO.has(x))) return 'Colombia';
+  for (const f of unit.frames)
+    for (const a of f.ads) {
+      const m = a.customer.toUpperCase().match(/^[A-Z0-9]+_([A-Z]{2,3})_/);
+      if (m && FOREIGN[m[1]]) return FOREIGN[m[1]];
+    }
+  return 'Colombia';
+}
+
+/** Medida de referencia de la pantalla según su nombre: ANCHOxALTO, HH, VV, LED sin medida o sin marca. */
+export function unitMeasure(unit: BsUnit): { label: string; width?: number; height?: number } {
+  const d = explicitSize(unit.name);
+  if (d) return { label: `${d.width}x${d.height}`, ...d };
+  const o = orientationOf(unit.name);
+  if (o === 'HH') return { label: 'HH', width: 1920, height: 1080 };
+  if (o === 'VV') return { label: 'VV', width: 1080, height: 1920 };
+  if (/(^|[^A-Z])LED([^A-Z]|$)/i.test(unit.name)) return { label: 'LED sin medida' };
+  return { label: 'sin marca' };
+}
+
+/** Nombres de pantallas internas o de prueba (no son clientes). */
+export function isTestOwner(owner: string): boolean {
+  return /PRUEBA|TEST|DEMO|SHOWROOM|CAPACITACI|STREAMING|STRESS|RS232|LOADER|LABS?$|BROADSIGN|NOTICIAS|HTML|CAPTURADORA|INPUTS/i.test(stripAccents(owner));
 }
 
 export function explicitSize(text: string): { width: number; height: number } | undefined {

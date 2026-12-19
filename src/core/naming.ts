@@ -31,6 +31,8 @@ export interface Client {
   notes: string;
   uses: number;
   updatedAt: string;
+  /** Países donde tiene pantallas (desde Broadsign). */
+  countries?: string[];
 }
 
 export const HH = { width: 1920, height: 1080 };

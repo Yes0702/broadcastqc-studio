@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, Copy, FileSpreadsheet, MonitorSmartphone, Save, Search, Trash2 } from 'lucide-react';
 import {
   checkAds,
@@ -9,6 +9,8 @@ import {
   parseLoopSnapshot,
   resolveFrame,
   toExcelCSV,
+  unitCountry,
+  unitOwner,
   type AdProblem,
   type BsFrame,
   type BsSnapshot,
@@ -20,14 +22,25 @@ import { norm } from '../core/naming';
 import { downloadBlob } from '../core/format';
 import { toast, upsertClient, useStore } from '../store';
 import { DropZone } from './DropZone';
+import { ALL_COUNTRIES, NetworkCard } from './NetworkCard';
+import type { NetClient } from '../core/network';
+import { idbDel, idbGet, idbSet } from '../core/idb';
 import { Card, Empty } from './ui';
 
 const KEY = 'bqc.broadsign.v1';
+const PAGE = 200;
 
-function loadSnapshot(): BsSnapshot | null {
+/** El reporte se guarda en IndexedDB (aguanta toda la red); antes se guardaba en localStorage. */
+async function loadSnapshot(): Promise<BsSnapshot | null> {
   try {
-    const raw = localStorage.getItem(KEY);
-    return raw ? (JSON.parse(raw) as BsSnapshot) : null;
+    const old = localStorage.getItem(KEY);
+    if (old) {
+      const s = JSON.parse(old) as BsSnapshot;
+      await idbSet(KEY, s);
+      localStorage.removeItem(KEY);
+      return s;
+    }
+    return (await idbGet<BsSnapshot>(KEY)) ?? null;
   } catch {
     return null;
   }
@@ -54,10 +67,28 @@ const ALL = '__all__';
 export function BroadsignView() {
   const clients = useStore((s) => s.clients);
   const tol = useStore((s) => s.tolerancePx);
-  const [snap, setSnap] = useState<BsSnapshot | null>(loadSnapshot);
+  const [snap, setSnap] = useState<BsSnapshot | null>(null);
+  const [loading, setLoading] = useState(true);
   const [customer, setCustomer] = useState(ALL);
+  const [country, setCountry] = useState(ALL_COUNTRIES);
+  const [owner, setOwner] = useState<NetClient | undefined>();
   const [q, setQ] = useState('');
   const [showInfo, setShowInfo] = useState(false);
+  const [unitLimit, setUnitLimit] = useState(PAGE);
+  const [probLimit, setProbLimit] = useState(PAGE);
+
+  useEffect(() => {
+    let alive = true;
+    void loadSnapshot().then((s) => {
+      if (alive) {
+        setSnap(s);
+        setLoading(false);
+      }
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   const addFiles = async (files: File[]) => {
     let next = snap;
@@ -72,19 +103,28 @@ export function BroadsignView() {
     }
     if (!next) return;
     setSnap(next);
+    setOwner(undefined);
     try {
-      localStorage.setItem(KEY, JSON.stringify(next));
+      await idbSet(KEY, next);
     } catch {
-      toast('El reporte es muy grande para guardarlo en el navegador: se verá hasta que recargues la página.', 'warn');
+      toast('No se pudo guardar el reporte en el navegador: se verá hasta que recargues la página.', 'warn');
     }
   };
+
+  const unitCountries = useMemo(() => new Map((snap?.units ?? []).map((u) => [u.id, unitCountry(u)])), [snap]);
+  const ownerIds = useMemo(() => (owner ? new Set(owner.units.map((u) => u.id)) : undefined), [owner]);
 
   /** Todas las filas (una por frame), con el cliente de la app que le corresponde. */
   const allRows = useMemo<Row[]>(() => {
     if (!snap) return [];
+    // Con toda la red hay miles de pantallas y cientos de clientes: se calcula una vez por nombre.
+    const byCustomer = new Map<string, Client | undefined>();
+    const forCustomer = (c: string) => (byCustomer.has(c) ? byCustomer.get(c) : byCustomer.set(c, clientForCustomer(clients, c)).get(c));
+    const named = clients.map((c) => ({ c, n: ` ${norm(c.name)} ` })).filter((x) => x.n.trim().length >= 3);
     return snap.units.flatMap((u) => {
       const customers = [...new Set(u.frames.flatMap((f) => f.ads.map((a) => a.customer)).filter(Boolean))];
-      const client = customers.map((c) => clientForCustomer(clients, c)).find(Boolean) ?? clients.find((c) => norm(u.name).includes(norm(c.name)));
+      const un = ` ${norm(u.name)} `;
+      const client = customers.map(forCustomer).find(Boolean) ?? named.find((x) => un.includes(x.n))?.c;
       return u.frames.map((f) => ({ u, f, res: resolveFrame(u, f, client), client, customers: [...new Set(f.ads.map((a) => a.customer))] }));
     });
   }, [snap, clients]);
@@ -97,8 +137,27 @@ export function BroadsignView() {
 
   const rows = useMemo(() => {
     const nq = norm(q);
-    return allRows.filter((r) => (customer === ALL || r.customers.includes(customer)) && (!nq || norm(`${r.u.name} ${r.f.name} ${r.res.format}`).includes(nq)));
-  }, [allRows, customer, q]);
+    return allRows.filter(
+      (r) =>
+        (customer === ALL || r.customers.includes(customer)) &&
+        (country === ALL_COUNTRIES || unitCountries.get(r.u.id) === country) &&
+        (!ownerIds || ownerIds.has(r.u.id)) &&
+        (!nq || norm(`${r.u.name} ${r.f.name} ${r.res.format}`).includes(nq)),
+    );
+  }, [allRows, customer, q, country, unitCountries, ownerIds]);
+
+  useEffect(() => {
+    setUnitLimit(PAGE);
+    setProbLimit(PAGE);
+  }, [rows]);
+
+  /** Pantallas para la tarjeta de clientes de la red (respeta el cliente de Broadsign y la búsqueda, no el país). */
+  const netUnits = useMemo(() => {
+    if (!snap) return [];
+    if (customer === ALL) return snap.units;
+    const ids = new Set(allRows.filter((r) => r.customers.includes(customer)).map((r) => r.u.id));
+    return snap.units.filter((u) => ids.has(u.id));
+  }, [snap, allRows, customer]);
 
   const problems = useMemo<AdProblem[]>(() => {
     return rows.flatMap((r) => checkAds(r.u, r.f, r.res, tol).filter((p) => customer === ALL || p.ad.customer === customer));
@@ -148,14 +207,14 @@ export function BroadsignView() {
     toast(`${targetClient.code}: ${added} formato(s) nuevo(s), ${updated} actualizado(s).`, 'ok');
   };
 
-  const label = customer === ALL ? 'todos' : customer;
+  const label = [customer === ALL ? 'todos' : customer, country === ALL_COUNTRIES ? '' : country, owner?.name ?? ''].filter(Boolean).join(' ');
   const fileBase = `pantallas_broadsign_${norm(label).replace(/\s+/g, '_').toLowerCase()}`;
 
   const exportFrames = () => {
-    const out: (string | number)[][] = [['Cliente Broadsign', 'Cliente', 'Ciudad', 'Tienda', 'Display Unit', 'Display Unit Id', 'Configuración', 'Orientación', 'Frame', 'Frame Id', 'Formato', 'Ancho', 'Alto', 'Fuente de la medida', 'Artes en el frame', 'Problemas']];
+    const out: (string | number)[][] = [['País', 'Cliente de la pantalla', 'Cliente Broadsign', 'Cliente', 'Ciudad', 'Tienda', 'Display Unit', 'Display Unit Id', 'Configuración', 'Orientación', 'Frame', 'Frame Id', 'Formato', 'Ancho', 'Alto', 'Fuente de la medida', 'Artes en el frame', 'Problemas']];
     rows.forEach((r) => {
       const ps = checkAds(r.u, r.f, r.res, tol).filter((p) => p.severity !== 'info');
-      out.push([r.customers.join(' / '), r.client?.code ?? '', r.u.city, r.u.store, r.u.name, r.u.id, r.u.layout, orientationOf(r.u.name), r.f.name, r.f.id, r.res.format, r.res.width ?? '', r.res.height ?? '', r.res.source, r.f.ads.map((a) => a.adName).join(' | '), ps.map((p) => `${p.ad.adName}: ${p.text}`).join(' | ')]);
+      out.push([unitCountries.get(r.u.id) ?? '', unitOwner(r.u.name), r.customers.join(' / '), r.client?.code ?? '', r.u.city, r.u.store, r.u.name, r.u.id, r.u.layout, orientationOf(r.u.name), r.f.name, r.f.id, r.res.format, r.res.width ?? '', r.res.height ?? '', r.res.source, r.f.ads.map((a) => a.adName).join(' | '), ps.map((p) => `${p.ad.adName}: ${p.text}`).join(' | ')]);
     });
     downloadBlob(toExcelCSV(out), `${fileBase}.csv`);
   };
@@ -192,7 +251,11 @@ export function BroadsignView() {
         compact={!!snap}
       />
 
-      {snap ? (
+      {loading ? (
+        <Card>
+          <p className="text-sm text-slate-400">Cargando el reporte guardado…</p>
+        </Card>
+      ) : snap ? (
         <>
           <div className="flex flex-wrap items-center gap-2">
             <select className="input !py-1.5 sm:!w-auto" value={customer} onChange={(e) => setCustomer(e.target.value)} aria-label="Cliente en Broadsign">
@@ -213,13 +276,16 @@ export function BroadsignView() {
               className="btn-ghost !px-2 !py-1.5"
               title="Borrar el reporte cargado"
               onClick={() => {
-                localStorage.removeItem(KEY);
+                void idbDel(KEY);
                 setSnap(null);
+                setOwner(undefined);
               }}
             >
               <Trash2 className="h-4 w-4" />
             </button>
           </div>
+
+          <NetworkCard units={netUnits} country={country} onCountry={setCountry} selected={owner} onSelect={setOwner} />
 
           <Card
             title={`Medidas por formato · ${units.length} pantalla(s), ${rows.length} frame(s)`}
@@ -290,7 +356,7 @@ export function BroadsignView() {
           >
             {(showInfo ? problems : seriousProblems).length ? (
               <ul className="space-y-1.5">
-                {(showInfo ? problems : seriousProblems).map((p, i) => (
+                {(showInfo ? problems : seriousProblems).slice(0, probLimit).map((p, i) => (
                   <li key={i} className={`rounded-lg border px-3 py-2 text-[12px] ${p.severity === 'critical' ? 'border-bad/30 bg-bad/10' : p.severity === 'warning' ? 'border-warn/30 bg-warn/10' : 'border-white/[0.06]'}`}>
                     <p className="font-medium text-slate-100">
                       {p.unit.city} · {p.unit.store} <span className="text-slate-400">({p.unit.layout})</span> · frame {p.frame.name}
@@ -303,12 +369,17 @@ export function BroadsignView() {
             ) : (
               <p className="text-sm text-emerald-300">Todos los artes con medida en el nombre coinciden con su frame.</p>
             )}
+            {(showInfo ? problems : seriousProblems).length > probLimit && (
+              <button type="button" className="btn-ghost mt-2 !py-1.5 text-xs" onClick={() => setProbLimit((l) => l + PAGE)}>
+                Ver más ({(showInfo ? problems : seriousProblems).length - probLimit} restantes; todos van en el Excel resumen)
+              </button>
+            )}
             <p className="mt-2 text-[10px] text-slate-500">Solo se revisan los artes que traen la medida (p. ej. “960 X 1080”) o HH/VV en el nombre.</p>
           </Card>
 
           <Card title={`Pantallas (${units.length})`}>
             <div className="divide-y divide-white/[0.05]">
-              {units.map(({ u, frames }) => (
+              {units.slice(0, unitLimit).map(({ u, frames }) => (
                 <div key={u.id} className="flex flex-col gap-1 py-2 sm:flex-row sm:items-start sm:gap-4">
                   <div className="min-w-0 sm:w-72 sm:shrink-0">
                     <p className="text-[12px] font-medium text-slate-100">
@@ -329,6 +400,11 @@ export function BroadsignView() {
                 </div>
               ))}
             </div>
+            {units.length > unitLimit && (
+              <button type="button" className="btn-ghost mt-2 !py-1.5 text-xs" onClick={() => setUnitLimit((l) => l + PAGE)}>
+                Ver más ({units.length - unitLimit} restantes; todas van en el Excel por pantalla)
+              </button>
+            )}
           </Card>
         </>
       ) : (
