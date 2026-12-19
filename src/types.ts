@@ -154,6 +154,8 @@ export interface MediaItem {
   qc?: QCResult;
   error?: string;
   output?: OutputFile;
+  /** Perfil propio (pieza que llega desde Preparar y nombrar: su medida marcada y los fps del cliente). */
+  preset?: Preset;
 }
 
 export interface ConvertOptions {

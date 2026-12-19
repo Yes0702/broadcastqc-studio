@@ -22,8 +22,16 @@ async function copy(text: string): Promise<boolean> {
 
 export function ReportPanel({ items, scopeLabel }: { items: MediaItem[]; scopeLabel: string }) {
   const report = useStore((s) => s.report);
-  const preset = useStore((s) => activePreset(s));
+  const active = useStore((s) => activePreset(s));
   const analyzed = items.filter((i) => i.qc);
+  // Piezas que vienen de Preparar y nombrar: cada una se revisó contra su propia medida marcada.
+  const own = analyzed.filter((i) => i.preset);
+  const preset =
+    own.length === 1 && analyzed.length === 1
+      ? own[0].preset!
+      : own.length
+        ? { ...own[0].preset!, name: 'Medida marcada de cada pieza', description: 'Cada pieza se revisó contra la medida de su nombre y los fps del cliente; audio no obligatorio.' }
+        : active;
   const disabled = analyzed.length === 0;
   const stamp = new Date().toISOString().slice(0, 16).replace(/\D/g, '');
   const base = `reporte_qc_${(report.client || 'cliente').replace(/\s+/g, '_')}_${stamp}`;

@@ -1,9 +1,10 @@
 import { useRef, useState } from 'react';
-import { Activity, Camera, Gauge, ListChecks, PlayCircle, ScanSearch, Trash2, Wand2, XOctagon, Feather } from 'lucide-react';
+import { Activity, Archive, Camera, Gauge, ListChecks, Loader2, PlayCircle, ScanSearch, Trash2, Wand2, XOctagon, Feather } from 'lucide-react';
 import type { MediaItem, QCIssue } from '../types';
 import { addFiles, cancelEngineWork, clearItems, convertItem, runQC, runQCAll, setTab, toast, useEngine, useStore } from '../store';
 import { aspectLabel, downloadBlob, formatBytes, formatTime, safeBaseName } from '../core/format';
 import { extractFrame } from '../core/convert';
+import { buildZip } from '../core/imageBatch';
 import { isHeavyForDevice, isMobile } from '../core/device';
 import { DropZone } from './DropZone';
 import { MediaCard } from './MediaList';
@@ -169,6 +170,27 @@ export function QCView() {
   const selectedId = useStore((s) => s.selectedId);
   const selected = items.find((i) => i.id === selectedId);
   const pending = items.filter((i) => i.status === 'pending' || i.status === 'error').length;
+  const [zipping, setZipping] = useState(false);
+  const exportZip = async () => {
+    if (!items.length) return;
+    if (totals.bad && !confirm(`${totals.bad} pieza(s) quedaron rechazadas. ¿Exportar de todas formas?`)) return;
+    setZipping(true);
+    try {
+      const names = new Set<string>();
+      const files = items.map((i) => {
+        let n = i.file.name;
+        while (names.has(n)) n = n.replace(/(\.[^.]+)$/, ' B$1');
+        names.add(n);
+        return { name: n, blob: i.file as Blob };
+      });
+      downloadBlob(await buildZip(files, () => undefined), `piezas_${new Date().toISOString().slice(0, 10)}.zip`);
+      toast(`${files.length} pieza(s) exportadas.`, 'ok');
+    } catch (err) {
+      toast(err instanceof Error ? err.message : String(err), 'error');
+    } finally {
+      setZipping(false);
+    }
+  };
   const totals = {
     ok: items.filter((i) => i.status === 'approved').length,
     warn: items.filter((i) => i.status === 'warnings').length,
@@ -190,6 +212,9 @@ export function QCView() {
             <div className="flex items-center gap-2">
               <button type="button" className="btn-primary flex-1" disabled={!pending} onClick={() => void runQCAll()}>
                 <PlayCircle className="h-4 w-4" /> Analizar cola ({pending})
+              </button>
+              <button type="button" className="btn-ghost" disabled={zipping} onClick={() => void exportZip()} title="Descargar todas las piezas de la cola en un ZIP, con su nombre">
+                {zipping ? <Loader2 className="h-4 w-4 animate-spin" /> : <Archive className="h-4 w-4" />} Exportar
               </button>
               <button type="button" className="btn-ghost" onClick={clearItems} title="Vaciar cola">
                 <Trash2 className="h-4 w-4" />

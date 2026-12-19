@@ -3,7 +3,7 @@
   "private": true,
   "version": "1.0.0",
   "type": "module",
-  "description": "BroadcastQC Studio - Control de calidad y conversión de contenidos para pantallas y broadcast, 100% en el navegador.",
+  "description": "Programación Studio - Control de calidad y conversión de contenidos para pantallas y broadcast, 100% en el navegador.",
   "scripts": {
     "copy-ffmpeg": "node scripts/copy-ffmpeg.mjs",
     "predev": "node scripts/copy-ffmpeg.mjs",

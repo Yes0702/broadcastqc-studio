@@ -174,7 +174,7 @@ export function htmlReport(items: MediaItem[], preset: Preset, opts: ReportOptio
 <p>${opts.company ? `${esc(opts.company)} · ` : ''}${opts.client ? `Cliente: ${esc(opts.client)} · ` : ''}${new Date().toLocaleString('es')}</p>
 <p>Perfil destino: ${esc(preset.name)} — ${esc(preset.description)}</p></header>
 <main>${cards}</main>
-<footer>Generado con BroadcastQC Studio. Tiempos en formato HH:MM:SS:FF. Las mediciones automáticas de nitidez y exposición son orientativas.</footer>
+<footer>Generado con Programación Studio. Tiempos en formato HH:MM:SS:FF. Las mediciones automáticas de nitidez y exposición son orientativas.</footer>
 </body></html>`;
 }
 

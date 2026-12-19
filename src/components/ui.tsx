@@ -7,7 +7,7 @@ export function Card({ children, className = '', title, icon, actions }: { child
   return (
     <section className={`glass p-4 ${className}`}>
       {(title || actions) && (
-        <header className="mb-3 flex items-center justify-between gap-2">
+        <header className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <h3 className="flex items-center gap-2 text-sm font-semibold text-slate-100">
             {icon}
             {title}

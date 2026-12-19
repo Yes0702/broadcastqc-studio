@@ -224,6 +224,7 @@ export async function convertForClientFps(
   size: { width: number; height: number },
   fps: number,
   onProgress: (fraction: number, label: string) => void,
+  withAudio = true,
 ): Promise<OutputFile> {
   const w = even(size.width);
   const h = even(size.height);
@@ -253,8 +254,29 @@ export async function convertForClientFps(
     imageQuality: 90,
   };
   const out = await convertVideo(
-    { file, probe, options: { preset, rotation: 0, flipH: false, flipV: false, volumeDb: 0, audioMode: 'keep' }, speed: 'veryfast' },
+    { file, probe, options: { preset, rotation: 0, flipH: false, flipV: false, volumeDb: 0, audioMode: withAudio ? 'keep' : 'mute' }, speed: 'veryfast' },
     onProgress,
   );
   return out;
+}
+
+/**
+ * Quita la pista de audio sin recomprimir el video (copia directa del video, muy rápido).
+ * La mayoría de las pantallas no tienen sonido: es la salida por defecto.
+ */
+export async function stripAudio(file: Blob, name: string): Promise<Blob> {
+  const ext = (/\.([a-z0-9]{1,5})$/i.exec(name)?.[1] ?? 'mp4').toLowerCase();
+  const input = file instanceof File ? file : new File([file], `input.${ext}`, { type: file.type });
+  return engine.run(async (ff) => {
+    const { path, unmount } = await engine.mountInput(ff, input);
+    const out = `/sin_audio_${Math.random().toString(36).slice(2, 8)}.${ext}`;
+    try {
+      const res = await engine.exec(ff, ['-i', path, '-map', '0:v:0', '-c', 'copy', '-an', '-sn', '-dn', '-map_metadata', '0', ...(/^(mp4|mov|m4v)$/.test(ext) ? ['-movflags', '+faststart'] : []), out]);
+      if (res.code !== 0) throw new Error(`No se pudo quitar el audio de ${name}.`);
+      const data = await engine.readAndDelete(ff, out);
+      return new Blob([data as BlobPart], { type: file.type || 'video/mp4' });
+    } finally {
+      await unmount();
+    }
+  });
 }

@@ -1,13 +1,14 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Archive, Copy, FileSignature, Loader2, Trash2, Wand2, Lightbulb, Download } from 'lucide-react';
-import type { QCIssue } from '../types';
+import { Archive, Copy, FileSignature, Loader2, Trash2, Wand2, Lightbulb, Download, ScanSearch } from 'lucide-react';
+import type { Preset, QCIssue } from '../types';
+import { BUILT_IN_PRESETS } from '../presets/presets';
 import { buildName, cleanText, dateCode, findScreenInText, formatDateEs, markingText, matchFormats, namedFormats, norm, splitExt, withinTolerance, type Client } from '../core/naming';
 import { readMediaInfo, isImageName, isVideoName, type MediaInfo } from '../core/mediaInfo';
 import { checkDelivery } from '../core/deliveryRules';
-import { convertForClientFps } from '../core/convert';
+import { convertForClientFps, stripAudio } from '../core/convert';
 import { buildZip } from '../core/imageBatch';
 import { downloadBlob, formatBytes, uid } from '../core/format';
-import { learnFromDelivery, toast, useStore } from '../store';
+import { addFiles as addToQC, learnFromDelivery, runQCAll, setTab, toast, useStore } from '../store';
 import { ClientPicker } from './ClientPicker';
 import { DropZone } from './DropZone';
 import { Card, Empty, Field, ProgressBar, StatusIcon, Toggle } from './ui';
@@ -26,10 +27,31 @@ interface Row {
   markH?: number;
   /** El usuario editó la marcación a mano. */
   manualMark?: boolean;
-  fixed?: { blob: Blob; fps: number };
+  fixed?: { blob: Blob; fps: number; audio: boolean };
   fixing?: { p: number; label: string };
   /** Resultado de la última descarga (medida verificada del archivo final). */
   out?: OutputResult;
+}
+
+/** Perfil de QC de una pieza: su medida marcada, los fps del cliente y sin audio obligatorio. */
+function deliveryPreset(client: Client, w: number, h: number, fps: number | undefined): Preset {
+  const base = BUILT_IN_PRESETS.find((p) => p.id === 'signage-light') ?? BUILT_IN_PRESETS[0];
+  const f = client.requiredFps ?? (fps ? Math.round(fps) : 30);
+  return {
+    ...base,
+    id: `entrega-${client.code}-${w}x${h}`,
+    name: `${client.code} ${w}×${h}`,
+    description: `Medida marcada ${w}×${h} · ${f} fps${client.requiredFps ? ' (obligatorio del cliente)' : ''} · sin audio obligatorio`,
+    builtIn: false,
+    width: w,
+    height: h,
+    fps: f,
+    rateControl: 'vbr',
+    videoBitrateKbps: Math.round(Math.min(12000, Math.max(1500, (w * h * f * 0.07) / 1000))),
+    audioRequired: false,
+    allowStaticFrames: true,
+    allowedDurations: client.durations,
+  };
 }
 
 const toInputDate = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -56,6 +78,9 @@ export function NamingView() {
   const [rows, setRows] = useState<Row[]>([]);
   const [zipPct, setZipPct] = useState<number | null>(null);
   const [adjust, setAdjust] = useState(true);
+  /** Por defecto los videos salen sin audio: casi ninguna pantalla tiene sonido. */
+  const [withAudio, setWithAudio] = useState(false);
+  const [sending, setSending] = useState(false);
 
   const client = clients.find((c) => c.id === clientId);
   const allFormats = useMemo(() => clients.flatMap((c) => c.formats), [clients]);
@@ -142,7 +167,18 @@ export function NamingView() {
   const prepare = async (r: Row, name: string) => {
     const blob: Blob = r.fixed?.blob ?? r.file;
     const marked = r.markW && r.markH ? { width: r.markW, height: r.markH } : undefined;
-    const out = await prepareOutput(blob, name, r.info!, marked, tol, adjust);
+    let out = await prepareOutput(blob, name, r.info!, marked, tol, adjust);
+    const hasAudio = r.fixed ? r.fixed.audio : r.info?.probe ? !!r.info.probe.audio : true;
+    if (r.info?.kind === 'video' && !withAudio && hasAudio) {
+      patch(r.id, { fixing: { p: 0.5, label: 'Quitando el audio…' } });
+      try {
+        out = { ...out, blob: await stripAudio(out.blob, name), note: `${out.note} Sin audio.` };
+      } finally {
+        patch(r.id, { fixing: undefined });
+      }
+    } else if (r.info?.kind === 'video') {
+      out = { ...out, note: `${out.note} ${withAudio ? (hasAudio ? 'Con audio.' : 'El video no trae audio.') : 'Sin audio.'}` };
+    }
     patch(r.id, { out });
     return out;
   };
@@ -198,13 +234,41 @@ export function NamingView() {
     }
   };
 
+  /** Renombra todas las piezas (con ajuste y sin audio si así está marcado) y las pasa a Control de calidad. */
+  const sendToQC = async () => {
+    if (!client || !ready.length) return;
+    setSending(true);
+    try {
+      const files: File[] = [];
+      const presets: Preset[] = [];
+      const names = new Set<string>();
+      for (const r of ready) {
+        let n = finalName(r)!;
+        while (names.has(n)) n = n.replace(/(\.[^.]+)$/, ' B$1');
+        names.add(n);
+        const out = await prepare(r, n);
+        files.push(new File([out.blob], n, { type: out.blob.type || r.file.type }));
+        presets.push(deliveryPreset(client, r.markW!, r.markH!, r.fixed?.fps ?? r.info?.fps));
+      }
+      await addToQC(files, (_f, i) => ({ preset: presets[i] }));
+      registerLearning();
+      setTab('qc');
+      toast(`${files.length} pieza(s) renombradas y en Control de calidad. Cada una se revisa contra su medida marcada${client.requiredFps ? ` y ${client.requiredFps} fps` : ''}.`, 'ok');
+      void runQCAll();
+    } catch (err) {
+      toast(err instanceof Error ? err.message : String(err), 'error');
+    } finally {
+      setSending(false);
+    }
+  };
+
   const fixFps = async (r: Row) => {
     if (!client?.requiredFps || !r.info) return;
     patch(r.id, { fixing: { p: 0, label: 'Preparando…' } });
     try {
-      const out = await convertForClientFps(r.file, r.info.probe, { width: r.info.width, height: r.info.height }, client.requiredFps, (p, label) => patch(r.id, { fixing: { p, label } }));
+      const out = await convertForClientFps(r.file, r.info.probe, { width: r.info.width, height: r.info.height }, client.requiredFps, (p, label) => patch(r.id, { fixing: { p, label } }), withAudio);
       URL.revokeObjectURL(out.url);
-      patch(r.id, { fixed: { blob: out.blob, fps: client.requiredFps }, fixing: undefined });
+      patch(r.id, { fixed: { blob: out.blob, fps: client.requiredFps, audio: withAudio && !!r.info.probe?.audio }, fixing: undefined });
       toast(`Video convertido a ${client.requiredFps} fps.`, 'ok');
     } catch (err) {
       patch(r.id, { fixing: undefined });
@@ -217,7 +281,7 @@ export function NamingView() {
   return (
     <div className="grid gap-4 lg:grid-cols-[380px_minmax(0,1fr)]">
       <div className="space-y-4">
-        <Card title="Datos de la entrega" icon={<FileSignature className="h-4 w-4 text-accent" />}>
+        <Card className="relative z-20" title="Datos de la entrega" icon={<FileSignature className="h-4 w-4 text-accent" />}>
           <div className="space-y-4">
             <Field label="Cliente">
               <ClientPicker value={clientId} onChange={setClientId} />
@@ -270,7 +334,7 @@ export function NamingView() {
           title={`Piezas (${rows.length})`}
           icon={<Archive className="h-4 w-4 text-accent" />}
           actions={
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
               {rows.length > 0 && (
                 <button type="button" className="btn-ghost !px-2 !py-1.5" onClick={() => setRows([])} title="Vaciar">
                   <Trash2 className="h-4 w-4" />
@@ -288,15 +352,30 @@ export function NamingView() {
               >
                 <Copy className="h-3.5 w-3.5" /> Copiar nombres
               </button>
-              <button type="button" className="btn-primary !py-1.5 text-xs" disabled={!ready.length || zipPct !== null} onClick={() => void downloadZip()}>
+              <button type="button" className="btn-ghost !py-1.5 text-xs" disabled={!ready.length || zipPct !== null || sending} onClick={() => void downloadZip()}>
                 <Archive className="h-3.5 w-3.5" /> Descargar ZIP
+              </button>
+              <button type="button" className="btn-primary !py-1.5 text-xs" disabled={!ready.length || zipPct !== null || sending} onClick={() => void sendToQC()} title="Renombra todas las piezas y las analiza en Control de calidad">
+                {sending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <ScanSearch className="h-3.5 w-3.5" />} Renombrar y pasar a Calidad
               </button>
             </div>
           }
         >
           {zipPct !== null && <ProgressBar value={zipPct / 100} label={`Empaquetando… ${zipPct.toFixed(0)}%`} />}
           {rows.length > 0 && (
-            <div className="mb-2">
+            <div className="mb-2 space-y-1">
+              {rows.some((r) => r.info?.kind === 'video') && (
+                <Toggle
+                  checked={withAudio}
+                  onChange={(v) => {
+                    setWithAudio(v);
+                    const hadFixed = rows.some((r) => r.fixed);
+                    setRows((p) => p.map((r) => ({ ...r, out: undefined, fixed: undefined })));
+                    if (hadFixed) toast('Cambió el audio: vuelve a pasar los videos a los fps del cliente.', 'warn');
+                  }}
+                  label={withAudio ? 'Exportar videos con audio · encendido: salen con su audio' : 'Exportar videos con audio · apagado: salen sin audio (por defecto)'}
+                />
+              )}
               <Toggle checked={adjust} onChange={(v) => { setAdjust(v); setRows((p) => p.map((r) => ({ ...r, out: undefined }))); }} label={`Ajustar las imágenes a la medida marcada al descargar (±${tol} px)`} />
             </div>
           )}

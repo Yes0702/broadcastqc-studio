@@ -62,7 +62,7 @@ export function Header() {
           </div>
           <div className="leading-tight">
             <h1 className="whitespace-nowrap text-[15px] font-bold tracking-tight text-white">
-              BroadcastQC <span className="text-accent">Studio</span>
+              Programación <span className="text-accent">Studio</span>
             </h1>
             <p className="hidden text-[10px] uppercase tracking-[0.2em] text-slate-500 sm:block">Control de calidad · 100% local</p>
           </div>

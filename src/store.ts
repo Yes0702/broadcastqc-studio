@@ -14,12 +14,12 @@ import type { Client } from './core/naming';
 import { learn } from './core/naming';
 import { findClient, loadClients, loadTolerance, saveClients, saveTolerance } from './core/clients';
 
-export type Tab = 'naming' | 'validate' | 'qc' | 'convert' | 'images' | 'presets' | 'clients' | 'broadsign';
+export type Tab = 'naming' | 'validate' | 'qc' | 'convert' | 'images' | 'presets' | 'clients';
 export type Role = 'ejecutivo' | 'programador';
 
 export const ROLE_TABS: Record<Role, Tab[]> = {
-  ejecutivo: ['naming', 'qc', 'broadsign', 'clients'],
-  programador: ['validate', 'qc', 'convert', 'images', 'broadsign', 'presets', 'clients'],
+  ejecutivo: ['naming', 'qc', 'clients'],
+  programador: ['validate', 'qc', 'convert', 'images', 'presets', 'clients'],
 };
 
 export interface Toast {
@@ -204,11 +204,11 @@ export function updateReport(r: Partial<ReportOptions>): void {
   setState({ report });
 }
 
-export async function addFiles(files: FileList | File[]): Promise<void> {
+export async function addFiles(files: FileList | File[], extra?: (file: File, index: number) => Partial<MediaItem>): Promise<MediaItem[]> {
   const list = Array.from(files);
   const accepted: MediaItem[] = [];
   let rejected = 0;
-  for (const file of list) {
+  for (const [index, file] of list.entries()) {
     const kind = kindOf(file);
     if (!kind) {
       rejected++;
@@ -222,10 +222,11 @@ export async function addFiles(files: FileList | File[]): Promise<void> {
       browserPlayable: false,
       status: 'pending',
       progress: 0,
+      ...extra?.(file, index),
     });
   }
   if (rejected) toast(`${rejected} archivo(s) ignorado(s): formato no soportado.`, 'warn');
-  if (!accepted.length) return;
+  if (!accepted.length) return [];
   setState((s) => ({ items: [...s.items, ...accepted], selectedId: s.selectedId ?? accepted[0].id }));
 
   for (const it of accepted) {
@@ -251,6 +252,7 @@ export async function addFiles(files: FileList | File[]): Promise<void> {
       }
     }
   }
+  return accepted;
 }
 
 export function removeItem(id: string): void {
@@ -280,7 +282,7 @@ export function selectItem(id: string): void {
 export async function runQC(id: string, mode: 'auto' | 'full' | 'light' = 'auto'): Promise<void> {
   const it = getItem(id);
   if (!it || it.status === 'analyzing') return;
-  const preset = activePreset();
+  const preset = it.preset ?? activePreset();
   const thresholds = state.thresholds;
   patchItem(id, { status: 'analyzing', progress: 0, progressLabel: 'En cola…', error: undefined });
 

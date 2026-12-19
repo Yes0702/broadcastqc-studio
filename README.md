@@ -1,4 +1,4 @@
-# BroadcastQC Studio
+# Programación Studio
 
 Control de calidad (QC) y conversión de videos e imágenes **antes de programarlos en Broadsign** u otro sistema de señalización/broadcast. Todo se procesa **en el dispositivo** (FFmpeg WebAssembly + Canvas + Web Workers): los archivos de los clientes no se suben a ningún servidor y el hosting en GitHub Pages es gratuito.
 
