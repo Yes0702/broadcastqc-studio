@@ -173,15 +173,17 @@ export function QCView() {
   const [zipping, setZipping] = useState(false);
   const exportZip = async () => {
     if (!items.length) return;
-    if (totals.bad && !confirm(`${totals.bad} pieza(s) quedaron rechazadas. ¿Exportar de todas formas?`)) return;
+    const bad = items.filter((i) => i.status === 'rejected' && !i.output).length;
+    if (bad && !confirm(`${bad} pieza(s) rechazadas sin corregir. ¿Exportar de todas formas?`)) return;
     setZipping(true);
     try {
       const names = new Set<string>();
+      // Si la pieza se corrigió, va la versión corregida con el mismo nombre.
       const files = items.map((i) => {
-        let n = i.file.name;
+        let n = i.output ? i.file.name.replace(/\.[^.]+$/, `.${i.output.name.split('.').pop() ?? 'mp4'}`) : i.file.name;
         while (names.has(n)) n = n.replace(/(\.[^.]+)$/, ' B$1');
         names.add(n);
-        return { name: n, blob: i.file as Blob };
+        return { name: n, blob: (i.output?.blob ?? i.file) as Blob };
       });
       downloadBlob(await buildZip(files, () => undefined), `piezas_${new Date().toISOString().slice(0, 10)}.zip`);
       toast(`${files.length} pieza(s) exportadas.`, 'ok');

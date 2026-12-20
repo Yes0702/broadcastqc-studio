@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Archive, Copy, FileSignature, Loader2, Trash2, Wand2, Lightbulb, Download, ScanSearch } from 'lucide-react';
 import type { Preset, QCIssue } from '../types';
-import { BUILT_IN_PRESETS } from '../presets/presets';
+import { deliveryPreset } from '../core/autoPreset';
 import { buildName, cleanText, dateCode, findScreenInText, formatDateEs, markingText, matchFormats, namedFormats, norm, splitExt, withinTolerance, type Client } from '../core/naming';
 import { readMediaInfo, isImageName, isVideoName, type MediaInfo } from '../core/mediaInfo';
 import { checkDelivery } from '../core/deliveryRules';
@@ -31,27 +31,6 @@ interface Row {
   fixing?: { p: number; label: string };
   /** Resultado de la última descarga (medida verificada del archivo final). */
   out?: OutputResult;
-}
-
-/** Perfil de QC de una pieza: su medida marcada, los fps del cliente y sin audio obligatorio. */
-function deliveryPreset(client: Client, w: number, h: number, fps: number | undefined): Preset {
-  const base = BUILT_IN_PRESETS.find((p) => p.id === 'signage-light') ?? BUILT_IN_PRESETS[0];
-  const f = client.requiredFps ?? (fps ? Math.round(fps) : 30);
-  return {
-    ...base,
-    id: `entrega-${client.code}-${w}x${h}`,
-    name: `${client.code} ${w}×${h}`,
-    description: `Medida marcada ${w}×${h} · ${f} fps${client.requiredFps ? ' (obligatorio del cliente)' : ''} · sin audio obligatorio`,
-    builtIn: false,
-    width: w,
-    height: h,
-    fps: f,
-    rateControl: 'vbr',
-    videoBitrateKbps: Math.round(Math.min(12000, Math.max(1500, (w * h * f * 0.07) / 1000))),
-    audioRequired: false,
-    allowStaticFrames: true,
-    allowedDurations: client.durations,
-  };
 }
 
 const toInputDate = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -88,12 +67,6 @@ export function NamingView() {
     const [y, m, d] = date.split('-').map(Number);
     return y ? new Date(y, m - 1, d) : new Date();
   }, [date]);
-
-  // Al elegir cliente, proponer su última campaña.
-  useEffect(() => {
-    if (client && !campaign && client.campaigns[0]) setCampaign(client.campaigns[0]);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [clientId]);
 
   // Re-sugerir pantallas cuando cambia el cliente.
   useEffect(() => {
@@ -290,10 +263,7 @@ export function NamingView() {
               <input type="date" className="input" value={date} onChange={(e) => setDate(e.target.value)} />
             </Field>
             <Field label="Descripción de la campaña o pieza">
-              <input className="input uppercase" list="campaigns" placeholder="20% CON ADDI SOLO HOY" value={campaign} onChange={(e) => setCampaign(e.target.value)} />
-              <datalist id="campaigns">
-                {client?.campaigns.map((c) => <option key={c} value={c} />)}
-              </datalist>
+              <input className="input uppercase" placeholder="20% CON ADDI SOLO HOY" value={campaign} onChange={(e) => setCampaign(e.target.value)} />
             </Field>
             {client && (
               <div className="rounded-xl border border-white/5 bg-ink-950/40 p-3 text-[11px] text-slate-400">
@@ -302,7 +272,7 @@ export function NamingView() {
                 </p>
                 <p>
                   {client.formats.length ? `Medidas: ${[...new Set(client.formats.map((f) => (client.useHHVV && f.width === 1920 && f.height === 1080 ? 'HH' : client.useHHVV && f.width === 1080 && f.height === 1920 ? 'VV' : `${f.width}×${f.height}`)))].join(', ')}` : 'Sin medidas registradas'}
-                  {namedFormats(client.formats).length ? ` · ${namedFormats(client.formats).length} pantalla(s) con nombre` : ''} · {client.campaigns.length} campaña(s) previas
+                  {namedFormats(client.formats).length ? ` · ${namedFormats(client.formats).length} pantalla(s) con nombre` : ''}
                   {client.requiredFps ? ` · videos a ${client.requiredFps} fps obligatorio` : ''}
                   {client.useHHVV ? ' · usa (HH)/(VV)' : ''}
                 </p>

@@ -220,7 +220,7 @@ export function learn(client: Client, campaign: string | undefined, screens: { n
     if (existing) existing.uses += 1;
     else formats.push({ name, width: s.width, height: s.height, uses: 1 });
   }
-  const camp = campaign ? cleanText(campaign) : '';
-  const campaigns = camp ? [camp, ...client.campaigns.filter((c) => norm(c) !== norm(camp))].slice(0, 25) : client.campaigns;
-  return { ...client, formats, campaigns, uses: client.uses + 1, updatedAt: new Date().toISOString() };
+  // Las campañas no se guardan: solo se aprenden medidas.
+  void campaign;
+  return { ...client, formats, campaigns: [], uses: client.uses + 1, updatedAt: new Date().toISOString() };
 }

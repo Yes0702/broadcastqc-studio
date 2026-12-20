@@ -1,23 +1,24 @@
-import { Download, FlipHorizontal2, FlipVertical2, RotateCw, Save, SlidersHorizontal, Volume2, VolumeX, Wand2, XOctagon, Film, RotateCcw } from 'lucide-react';
-import type { AudioMode, Rotation } from '../types';
-import { activePreset, addFiles, cancelEngineWork, convertAll, convertItem, convertPresetOf, setState, toast, updatePresets, useEngine, useStore } from '../store';
+import { Download, FlipHorizontal2, FlipVertical2, RotateCw, Target, Volume2, VolumeX, Wand2, XOctagon, Film } from 'lucide-react';
+import type { AudioMode, MediaItem, Preset, Rotation } from '../types';
+import { addFiles, cancelEngineWork, convertAll, convertItem, setState, useEngine, useStore } from '../store';
+import { autoPreset } from '../core/autoPreset';
+import type { Client } from '../core/naming';
 import { estimateOutputBytes, type EncodeSpeed } from '../core/convert';
 import { downloadBlob, formatBytes, formatTime } from '../core/format';
-import { newCustomPreset } from '../presets/presets';
-import { PresetForm } from './PresetForm';
 import { DropZone } from './DropZone';
 import { Card, Empty, Field, ProgressBar, Segmented, StatusIcon } from './ui';
+
+/** Objetivo de conversión de cada video: su medida marcada, los fps del cliente y la tasa de bits para pantallas. */
+const targetOf = (it: MediaItem, clients: Client[]): Preset =>
+  it.preset ?? autoPreset(it.file.name, clients, { width: it.width ?? it.probe?.video?.width, height: it.height ?? it.probe?.video?.height, fps: it.probe?.video?.fps });
 
 export function ConvertView() {
   const allItems = useStore((s) => s.items);
   const items = allItems.filter((i) => i.kind === 'video');
-  const preset = useStore((s) => convertPresetOf(s));
-  const base = useStore((s) => activePreset(s));
-  const presets = useStore((s) => s.presets);
+  const clients = useStore((s) => s.clients);
   const overrides = useStore((s) => s.convertOverrides);
   const speed = useStore((s) => s.convertSpeed);
   const eng = useEngine();
-  const modified = JSON.stringify(preset) !== JSON.stringify(base);
 
   const setOv = (patch: Partial<typeof overrides>) => setState((s) => ({ convertOverrides: { ...s.convertOverrides, ...patch } }));
 
@@ -25,41 +26,17 @@ export function ConvertView() {
   const totalOut = items.reduce((a, i) => {
     const d = i.probe?.durationSec ?? i.durationSec;
     const eff = overrides.trimEnd && overrides.trimEnd > (overrides.trimStart ?? 0) ? overrides.trimEnd - (overrides.trimStart ?? 0) : d;
-    return a + (estimateOutputBytes(preset, eff, overrides.audioMode !== 'mute') ?? 0);
+    return a + (estimateOutputBytes(targetOf(i, clients), eff, overrides.audioMode !== 'mute') ?? 0);
   }, 0);
   const busy = items.some((i) => !!i.progressLabel);
 
   return (
     <div className="grid gap-4 lg:grid-cols-[420px_minmax(0,1fr)]">
       <div className="space-y-4">
-        <Card
-          title="Ingeniería de salida"
-          icon={<SlidersHorizontal className="h-4 w-4 text-accent" />}
-          actions={
-            modified ? (
-              <div className="flex gap-1">
-                <button type="button" className="btn-ghost !px-2 !py-1 text-[11px]" onClick={() => setState({ convertPreset: undefined })} title="Descartar cambios">
-                  <RotateCcw className="h-3.5 w-3.5" />
-                </button>
-                <button
-                  type="button"
-                  className="btn-ghost !px-2 !py-1 text-[11px]"
-                  onClick={() => {
-                    const p = { ...newCustomPreset(preset), name: `${base.name} (personalizado)` };
-                    updatePresets([...presets, p]);
-                    setState({ activePresetId: p.id, convertPreset: undefined });
-                    toast('Perfil guardado.', 'ok');
-                  }}
-                >
-                  <Save className="h-3.5 w-3.5" /> Guardar perfil
-                </button>
-              </div>
-            ) : (
-              <span className="chip">{base.name}</span>
-            )
-          }
-        >
-          <PresetForm value={preset} onChange={(p) => setState({ convertPreset: p })} multiThread={eng.multiThread} compact />
+        <Card title="Objetivo automático" icon={<Target className="h-4 w-4 text-accent" />}>
+          <p className="text-[12px] leading-relaxed text-slate-300">
+            No hay que elegir perfil. Cada video se convierte a la <strong>medida marcada en su nombre</strong> (p. ej. <span className="font-mono">_(HH)</span> = 1920×1080), a los <strong>fps del cliente</strong> si los exige (KFC a 15) o a los suyos, en H.264 con la <strong>tasa de bits justa para pantallas</strong>. Si el nombre no sigue la nomenclatura, se conserva su medida.
+          </p>
         </Card>
 
         <Card title="Herramientas rápidas" icon={<Wand2 className="h-4 w-4 text-accent" />}>
@@ -88,9 +65,9 @@ export function ConvertView() {
               <Segmented<AudioMode>
                 value={overrides.audioMode}
                 options={[
-                  { value: 'normalize', label: `Normalizar ${preset.loudnessTarget} LUFS` },
+                  { value: 'mute', label: 'Sin audio' },
                   { value: 'keep', label: 'Conservar' },
-                  { value: 'mute', label: 'Silenciar' },
+                  { value: 'normalize', label: 'Normalizar' },
                 ]}
                 onChange={(v) => setOv({ audioMode: v })}
               />
@@ -126,7 +103,7 @@ export function ConvertView() {
       </div>
 
       <div className="min-w-0 space-y-4">
-        <DropZone onFiles={(f) => void addFiles(f)} accept="video/*,.mov,.mkv,.mxf,.avi" title="Agregar videos a la cola" subtitle="Se aplicará el perfil de salida a todos" compact />
+        <DropZone onFiles={(f) => void addFiles(f)} accept="video/*,.mov,.mkv,.mxf,.avi" title="Agregar videos a la cola" subtitle="Cada uno a la medida de su nombre y los fps de su cliente" compact />
         <Card
           title={`Cola de conversión (${items.length})`}
           icon={<Film className="h-4 w-4 text-accent" />}
@@ -155,15 +132,14 @@ export function ConvertView() {
                   <p className="font-mono text-sm text-cyan-200">{totalOut ? `≈ ${formatBytes(totalOut)}` : '—'}</p>
                 </div>
                 <div className="rounded-lg bg-ink-950/60 p-2">
-                  <p className="text-[10px] uppercase text-slate-500">Perfil</p>
-                  <p className="truncate font-mono text-sm text-slate-100">
-                    {preset.width}×{preset.height}@{preset.fps}
-                  </p>
+                  <p className="text-[10px] uppercase text-slate-500">Videos</p>
+                  <p className="font-mono text-sm text-slate-100">{items.length}</p>
                 </div>
               </div>
               <div className="space-y-2">
                 {items.map((it) => {
-                  const est = estimateOutputBytes(preset, it.probe?.durationSec ?? it.durationSec, overrides.audioMode !== 'mute');
+                  const t = targetOf(it, clients);
+                  const est = estimateOutputBytes(t, it.probe?.durationSec ?? it.durationSec, overrides.audioMode !== 'mute');
                   return (
                     <div key={it.id} className="flex items-center gap-3 rounded-xl border border-white/[0.06] bg-ink-950/40 p-2.5">
                       <div className="h-12 w-20 shrink-0 overflow-hidden rounded-md bg-black">{it.thumb && <img src={it.thumb} alt="" className="h-full w-full object-contain" />}</div>
@@ -175,6 +151,9 @@ export function ConvertView() {
                         <p className="font-mono text-[10px] text-slate-400">
                           {formatTime(it.probe?.durationSec ?? it.durationSec, false)} · {formatBytes(it.file.size)} → {est ? `≈ ${formatBytes(est)}` : '—'}
                           {it.output && <span className="text-emerald-300"> · real {formatBytes(it.output.blob.size)}</span>}
+                        </p>
+                        <p className="font-mono text-[10px] text-cyan-200">
+                          → {t.width}×{t.height} · {t.fps} fps{t.fpsRequired ? ' (cliente)' : ''} · {(t.videoBitrateKbps / 1000).toFixed(1)} Mbps
                         </p>
                         {it.progressLabel && (
                           <div className="mt-1">
@@ -203,7 +182,7 @@ export function ConvertView() {
               )}
             </>
           ) : (
-            <Empty icon={<Film className="h-10 w-10" />} title="Sin videos en cola" text="Agrega videos aquí o desde la pestaña Control de calidad. Se convertirán con códec, resolución, CFR, bitrate y audio del perfil." />
+            <Empty icon={<Film className="h-10 w-10" />} title="Sin videos en cola" text="Agrega videos aquí o desde la pestaña Control de calidad. Cada video se convierte a la medida de su nombre, los fps de su cliente y la tasa de bits para pantallas." />
           )}
         </Card>
       </div>

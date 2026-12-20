@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Cpu, Download, MonitorPlay, Zap, Loader2, AlertCircle } from 'lucide-react';
-import { useEngine, useStore, setActivePreset, setRole } from '../store';
+import { useEngine, useStore, setRole } from '../store';
 import { Segmented } from './ui';
 import { engine } from '../core/ffmpegEngine';
 import { isIOS, supportsSharedArrayBuffer } from '../core/device';
@@ -12,8 +12,6 @@ interface BeforeInstallPromptEvent extends Event {
 
 export function Header() {
   const eng = useEngine();
-  const presets = useStore((s) => s.presets);
-  const activeId = useStore((s) => s.activePresetId);
   const role = useStore((s) => s.role);
   const [installEvt, setInstallEvt] = useState<BeforeInstallPromptEvent | null>(null);
   const [showIosHint, setShowIosHint] = useState(false);
@@ -80,16 +78,6 @@ export function Header() {
         </div>
 
         <div className="ml-auto flex items-center gap-2">
-          <label className={`hidden items-center gap-2 ${role === 'programador' ? 'xl:flex' : ''}`}>
-            <span className="text-[11px] uppercase tracking-wider text-slate-500">Perfil</span>
-            <select className="input !w-56 !py-1.5" value={activeId} onChange={(e) => setActivePreset(e.target.value)}>
-              {presets.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}
-                </option>
-              ))}
-            </select>
-          </label>
           {engineChip}
           {!standalone && installEvt && (
             <button
@@ -119,15 +107,6 @@ export function Header() {
             { value: 'programador', label: 'Programadores' },
           ]}
         />
-      </div>
-      <div className={`px-4 pb-2 xl:hidden ${role === 'programador' ? '' : 'hidden'}`}>
-        <select className="input !py-1.5" value={activeId} onChange={(e) => setActivePreset(e.target.value)} aria-label="Perfil de destino">
-          {presets.map((p) => (
-            <option key={p.id} value={p.id}>
-              Perfil: {p.name}
-            </option>
-          ))}
-        </select>
       </div>
       {showIosHint && (
         <div className="border-t border-white/5 bg-ink-900/90 px-4 py-2 text-xs text-slate-300">

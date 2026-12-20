@@ -187,7 +187,7 @@ export function ImageBatchView() {
   return (
     <div className="grid gap-4 lg:grid-cols-[400px_minmax(0,1fr)]">
       <div className="space-y-4">
-        <Card title="Ajustes del lote" icon={<Wand2 className="h-4 w-4 text-accent" />} actions={<button type="button" className="btn-ghost !px-2 !py-1 text-[11px]" onClick={() => setSettings(fromPreset(preset))}>Usar destino</button>}>
+        <Card title="Ajustes del lote" icon={<Wand2 className="h-4 w-4 text-accent" />}>
           <div className="space-y-4">
             <Segmented<'exact' | 'percent'>
               value={settings.sizeMode}

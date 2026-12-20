@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from 'react';
-import { Building2, Download, Monitor, Plus, Ruler, Trash2, Upload, X } from 'lucide-react';
+import { Building2, Download, Monitor, Plus, Ruler, Trash2, Upload } from 'lucide-react';
 import type { Client, ClientFormat } from '../core/naming';
 import { aspectLabel, downloadBlob } from '../core/format';
 import { cleanCode, cleanText, isMeasureOnly, measureLabel, norm } from '../core/naming';
@@ -163,7 +163,7 @@ export function ClientsView() {
                     </p>
                     <p className="text-[10px] text-slate-400">
                       {c.name !== c.code ? `${c.name} · ` : ''}
-                      {c.formats.length} medida(s) · {c.campaigns.length} campaña(s)
+                      {c.formats.length} medida(s)
                       {c.countries?.length ? ` · ${c.countries.join(', ')}` : ''}
                     </p>
                   </button>
@@ -314,30 +314,6 @@ export function ClientsView() {
               <FormatsEditor client={sel} onChange={(formats) => save({ formats })} />
             </Card>
 
-            <Card title="Campañas aprendidas">
-              {sel.campaigns.length ? (
-                <div className="flex flex-wrap gap-1.5">
-                  {sel.campaigns.map((c) => (
-                    <span key={c} className="chip">
-                      {c}
-                      <button
-                        type="button"
-                        className="text-slate-500 hover:text-red-300"
-                        onClick={() =>
-                          save({
-                            campaigns: sel.campaigns.filter((x) => x !== c),
-                          })
-                        }
-                      >
-                        <X className="h-3 w-3" />
-                      </button>
-                    </span>
-                  ))}
-                </div>
-              ) : (
-                <p className="text-[11px] text-slate-500">Se agregan solas al descargar o copiar nombres en “Preparar entrega”.</p>
-              )}
-            </Card>
           </div>
         ) : (
           <Card>

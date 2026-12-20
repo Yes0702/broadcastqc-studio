@@ -19,6 +19,8 @@ export interface Preset {
   width: number;
   height: number;
   fps: number;
+  /** Los fps son obligatorios (p. ej. KFC a 15 fps): si no coinciden es un error. */
+  fpsRequired?: boolean;
   videoCodec: VideoCodec;
   container: Container;
   rateControl: RateControl;

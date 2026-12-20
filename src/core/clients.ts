@@ -32,7 +32,7 @@ export const SEED_CLIENTS: Client[] = [
     useHHVV: true,
     formats: measures('1000x800', '960x768', '768x512', '1200x800', '800x800', '1153x769'),
     campaigns: ['20% CON ADDI SOLO HOY'],
-    notes: 'Solo medidas de referencia (sin localidades). Tomadas de la entrega 261218.',
+    notes: '',
     uses: 1,
     updatedAt: now(),
   },
@@ -88,7 +88,7 @@ export const SEED_CLIENTS: Client[] = [
     useHHVV: true,
     formats: measures('512x512', '769x512', '384x512', '400x800', '256x512', '800x800', '384x576', '1000x800', '512x385'),
     campaigns: [],
-    notes: 'Solo medidas de las LED de las droguerías (parrilla PARRILLA_DROGUERIA_COLSUBSIDIO_OK.xlsx), sin nombres de tiendas. UNICENTRO es 1000x800 (LED 2.5X2), confirmado; una hoja de la parrilla lo traía como 400x800 por error.',
+    notes: '',
     uses: 1,
     updatedAt: now(),
   },
@@ -100,7 +100,7 @@ export const SEED_CLIENTS: Client[] = [
     useHHVV: true,
     formats: measures('1280x512', '256x512'),
     campaigns: [],
-    notes: 'Solo medidas (CALLE 72 = 1280x512, SOACHA = 256x512). Pantallas dentro de Droguerías Colsubsidio (en Broadsign: INS_BOG_Droguerias Colsubsidio_Dentivip_…).',
+    notes: '',
     uses: 1,
     updatedAt: now(),
   },
@@ -141,9 +141,6 @@ interface NetSeed {
 function mergeNetwork(list: Partial<Client>[]): void {
   for (const e of NETWORK as unknown as NetSeed[]) {
     const countries = Object.keys(e.p);
-    const where = Object.entries(e.p)
-      .map(([c, n]) => `${n} en ${c}`)
-      .join(', ');
     const found = findClient(list as Client[], e.c) ?? findClient(list as Client[], e.n);
     if (found) {
       const formats = found.formats ?? [];
@@ -151,7 +148,7 @@ function mergeNetwork(list: Partial<Client>[]): void {
       found.formats = [...formats, ...add];
       found.countries = [...new Set([...(found.countries ?? []), ...countries])];
     } else {
-      list.push({ ...measuresClient(e.c, e.n, e.m, `Red Broadsign: ${where} pantalla(s).`), id: `net-${e.c.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`, countries });
+      list.push({ ...measuresClient(e.c, e.n, e.m, ''), id: `net-${e.c.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`, countries });
     }
   }
 }
@@ -182,7 +179,7 @@ function toMeasuresOnly(c: Partial<Client> | undefined): boolean {
   return true;
 }
 
-const FIX_VERSION = 3;
+const FIX_VERSION = 4;
 
 /** Correcciones puntuales de datos de ejemplo ya guardados (solo si siguen con el valor viejo). */
 function applyFixes(list: Partial<Client>[]): boolean {
@@ -206,6 +203,18 @@ function applyFixes(list: Partial<Client>[]): boolean {
     const c = byCode(code);
     if (toMeasuresOnly(c)) {
       if (c?.notes && !c.notes.startsWith('Solo medidas')) c.notes = `Solo medidas, sin nombres de tiendas. ${c.notes}`;
+      changed = true;
+    }
+  }
+  // 4: sin notas de historial (parrilla, entrega de origen, red Broadsign) y sin campañas guardadas.
+  for (const c of list) {
+    if (c.campaigns?.length) {
+      c.campaigns = [];
+      changed = true;
+    }
+    const code = c.code?.toUpperCase() ?? '';
+    if (c.notes && ((['BOSI', 'DROGUERIAS COLSUBSIDIO', 'DENTIVIP'].includes(code) && /parrilla|Tomadas de la entrega|Solo medidas|Pantallas LED por droguer|Pantallas dentro de Droguer/i.test(c.notes)) || /^(Red|Desde) Broadsign:/.test(c.notes))) {
+      c.notes = '';
       changed = true;
     }
   }

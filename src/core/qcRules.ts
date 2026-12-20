@@ -131,7 +131,11 @@ export function technicalRules(probe: MediaProbe, preset: Preset, thresholds: QC
 
   // ----- Frame rate -----
   if (v.fps && Math.abs(v.fps - preset.fps) > 0.1 && Math.abs(v.fps - preset.fps * 1000 / 1001) > 0.02) {
-    out.push(issue({ severity: v.fps < 20 ? 'warning' : 'info', category: 'tecnico', title: `Cuadros por segundo: ${v.fps} fps`, detail: `El destino es ${preset.fps} fps CFR.${v.fps < 20 ? ' Pocos cuadros por segundo producen movimiento entrecortado.' : ''}`, fixable: true }));
+    out.push(
+      preset.fpsRequired
+        ? issue({ severity: 'critical', category: 'tecnico', title: `Cuadros por segundo: ${v.fps} fps`, detail: `El cliente exige ${preset.fps} fps. Corregir lo convierte a ${preset.fps} fps.`, fixable: true })
+        : issue({ severity: v.fps < 20 ? 'warning' : 'info', category: 'tecnico', title: `Cuadros por segundo: ${v.fps} fps`, detail: `El destino es ${preset.fps} fps CFR.${v.fps < 20 ? ' Pocos cuadros por segundo producen movimiento entrecortado.' : ''}`, fixable: true }),
+    );
   }
 
   // ----- Bitrate por píxel -----
@@ -145,6 +149,16 @@ export function technicalRules(probe: MediaProbe, preset: Preset, thresholds: QC
       out.push(issue({ severity: 'critical', category: 'video', title: 'Tasa de bits muy baja (falsa alta definición)', detail: `${(vKbps / 1000).toFixed(2)} Mbps para ${v.width}×${v.height}@${fps} = ${bpp.toFixed(3)} bits/píxel. Probable pixelado o bloques; volver a convertir no recupera calidad. Pedir un archivo de mayor calidad.`, fixable: false }));
     } else if (bpp < min) {
       out.push(issue({ severity: 'warning', category: 'video', title: 'Tasa de bits baja', detail: `${(vKbps / 1000).toFixed(2)} Mbps = ${bpp.toFixed(3)} bits/píxel. Escenas con mucho movimiento pueden pixelarse. Revisar visualmente.`, fixable: false }));
+    } else if (vKbps > Math.max(preset.videoBitrateKbps * 2.5, 8000)) {
+      out.push(
+        issue({
+          severity: 'warning',
+          category: 'video',
+          title: 'Tasa de bits muy alta para pantallas',
+          detail: `${(vKbps / 1000).toFixed(1)} Mbps; para ${preset.width}×${preset.height} a ${preset.fps} fps basta con ~${(preset.videoBitrateKbps / 1000).toFixed(1)} Mbps. El archivo pesa de más y algunos players se traban. "Corregir" lo deja en ~${(preset.videoBitrateKbps / 1000).toFixed(1)} Mbps.`,
+          fixable: true,
+        }),
+      );
     }
   }
 

@@ -13,13 +13,15 @@ import type { ReportOptions } from './core/report';
 import type { Client } from './core/naming';
 import { learn } from './core/naming';
 import { findClient, loadClients, loadTolerance, saveClients, saveTolerance } from './core/clients';
+import { autoPreset } from './core/autoPreset';
+import { readMediaInfo } from './core/mediaInfo';
 
-export type Tab = 'naming' | 'validate' | 'qc' | 'convert' | 'images' | 'presets' | 'clients';
+export type Tab = 'naming' | 'validate' | 'qc' | 'convert' | 'images' | 'clients';
 export type Role = 'ejecutivo' | 'programador';
 
 export const ROLE_TABS: Record<Role, Tab[]> = {
   ejecutivo: ['naming', 'qc', 'clients'],
-  programador: ['validate', 'qc', 'convert', 'images', 'presets', 'clients'],
+  programador: ['validate', 'qc', 'convert', 'images', 'clients'],
 };
 
 export interface Toast {
@@ -83,7 +85,7 @@ let state: AppState = {
   report: initialReport(),
   toasts: [],
   convertSpeed: 'veryfast',
-  convertOverrides: { rotation: 0, flipH: false, flipV: false, volumeDb: 0, audioMode: 'normalize' },
+  convertOverrides: { rotation: 0, flipH: false, flipV: false, volumeDb: 0, audioMode: 'mute' },
 };
 
 const listeners = new Set<() => void>();
@@ -279,14 +281,27 @@ export function selectItem(id: string): void {
   setState({ selectedId: id });
 }
 
+/** Objetivo automático de la pieza (nombre → cliente y medida marcada; si no, su propia medida). Se guarda en la pieza. */
+async function presetFor(it: MediaItem): Promise<Preset> {
+  if (it.preset) return it.preset;
+  let own = { width: it.width ?? it.probe?.video?.width, height: it.height ?? it.probe?.video?.height, fps: it.probe?.video?.fps };
+  if (it.kind === 'video' && (!own.width || !own.fps)) {
+    const info = await readMediaInfo(it.file).catch(() => undefined);
+    if (info) own = { width: own.width ?? info.width, height: own.height ?? info.height, fps: own.fps ?? info.fps };
+  }
+  const preset = autoPreset(it.file.name, state.clients, own);
+  patchItem(it.id, { preset });
+  return preset;
+}
+
 export async function runQC(id: string, mode: 'auto' | 'full' | 'light' = 'auto'): Promise<void> {
   const it = getItem(id);
   if (!it || it.status === 'analyzing') return;
-  const preset = it.preset ?? activePreset();
   const thresholds = state.thresholds;
   patchItem(id, { status: 'analyzing', progress: 0, progressLabel: 'En cola…', error: undefined });
 
   try {
+    const preset = await presetFor(it);
     if (it.kind === 'image') {
       const stats = await statsFromBlob(it.file, 0);
       const bmpW = it.width ?? 0;
@@ -340,9 +355,9 @@ export async function runQCAll(): Promise<void> {
 export async function convertItem(id: string): Promise<void> {
   const it = getItem(id);
   if (!it || it.kind !== 'video') return;
-  const preset = convertPresetOf();
   patchItem(id, { progress: 0, progressLabel: 'En cola para convertir…', error: undefined });
   try {
+    const preset = state.convertPreset ?? (await presetFor(it));
     if (it.output) URL.revokeObjectURL(it.output.url);
     const out = await convertVideo(
       { file: it.file, probe: it.probe, qc: it.qc, options: { ...state.convertOverrides, preset }, speed: state.convertSpeed },
