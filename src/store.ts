@@ -21,7 +21,7 @@ export type Role = 'ejecutivo' | 'programador';
 
 export const ROLE_TABS: Record<Role, Tab[]> = {
   ejecutivo: ['naming', 'qc', 'clients'],
-  programador: ['validate', 'qc', 'convert', 'images', 'clients'],
+  programador: ['validate', 'convert', 'images', 'clients'],
 };
 
 export interface Toast {

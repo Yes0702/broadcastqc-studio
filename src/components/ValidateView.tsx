@@ -1,10 +1,13 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import JSZip from 'jszip';
-import { Archive, ClipboardCheck, Copy, Download, Loader2, Pencil, RotateCcw, Save, ShieldCheck, Trash2, UserPlus, Wand2 } from 'lucide-react';
-import type { QCStatus } from '../types';
+import { Archive, ClipboardCheck, Copy, Download, Loader2, Pencil, RotateCcw, Save, ScanSearch, ShieldCheck, Trash2, UserPlus, Wand2 } from 'lucide-react';
+import type { QCIssue, QCStatus } from '../types';
 import { checkDelivery, type DeliveryCheck } from '../core/deliveryRules';
 import { readMediaInfo, isImageName, isVideoName, type MediaInfo } from '../core/mediaInfo';
-import { convertForClientFps } from '../core/convert';
+import { convertVideo, stripAudio } from '../core/convert';
+import { autoPreset } from '../core/autoPreset';
+import { techQC } from '../core/techQC';
+import { isHeavyForDevice } from '../core/device';
 import { prepareOutput, validationText, type OutputResult, type ValidationEntry } from '../core/deliveryExport';
 import { buildZip } from '../core/imageBatch';
 import { statusFromIssues } from '../core/qcRules';
@@ -22,7 +25,13 @@ interface Row {
   folder?: string;
   info?: MediaInfo;
   loading: boolean;
-  fixed?: { blob: Blob; fps: number };
+  fixed?: { blob: Blob; fps: number; audio: boolean; width: number; height: number };
+  /** Revisión técnica del arte (negros, congelados, códec, tasa de bits, exposición…). */
+  tech?: QCIssue[];
+  analyzing?: { p: number; label: string };
+  techError?: string;
+  /** Video pesado en un celular: se analiza solo si se pide. */
+  techPending?: boolean;
   fixing?: { p: number; label: string };
   /** Nombre corregido a mano por el programador. */
   rename?: string;
@@ -58,6 +67,10 @@ export function ValidateView() {
   const [exactSize, setExactSize] = useState(true);
   const [zipPct, setZipPct] = useState<number | null>(null);
   const [filter, setFilter] = useState<'all' | 'problems'>('all');
+  /** Por defecto los videos salen sin audio. */
+  const [withAudio, setWithAudio] = useState(false);
+  const thresholds = useStore((s) => s.thresholds);
+  const queue = useRef<Promise<unknown>>(Promise.resolve());
 
   const patch = (id: string, p: Partial<Row>) => setRows((prev) => prev.map((r) => (r.id === id ? { ...r, ...p } : r)));
   /** Cierra el editor; si el nombre quedó igual al original o vacío, se descarta la corrección. */
@@ -70,13 +83,33 @@ export function ValidateView() {
     const m = new Map<string, DeliveryCheck>();
     for (const r of rows) {
       if (!r.info) continue;
-      const info = r.fixed ? { ...r.info, fps: r.fixed.fps } : r.info;
+      const info = r.fixed ? { ...r.info, fps: r.fixed.fps, width: r.fixed.width, height: r.fixed.height } : r.info;
       m.set(r.id, checkDelivery(curName(r), info, clients, tol, r.folder));
     }
     return m;
   }, [rows, clients, tol]);
 
-  const statusOf = (r: Row): QCStatus => (r.loading ? 'analyzing' : r.info ? statusFromIssues(checks.get(r.id)?.issues ?? []) : 'error');
+  /** Hallazgos del nombre + hallazgos técnicos del arte. */
+  const issuesOf = (r: Row): QCIssue[] => [...(checks.get(r.id)?.issues ?? []), ...(r.tech ?? [])];
+  const statusOf = (r: Row): QCStatus => (r.loading || r.analyzing ? 'analyzing' : r.info ? statusFromIssues(issuesOf(r)) : 'error');
+
+  /** Encola la revisión técnica de una pieza (una a la vez: el motor de video es uno solo). */
+  const analyze = (id: string, file: File, info: MediaInfo, force = false) => {
+    if (info.kind === 'video' && isHeavyForDevice(file.size) && !force) {
+      patch(id, { techPending: true });
+      return;
+    }
+    patch(id, { techPending: false, analyzing: { p: 0, label: 'En cola…' }, techError: undefined });
+    queue.current = queue.current.then(async () => {
+      try {
+        const preset = autoPreset('', clients, { width: info.width, height: info.height, fps: info.fps });
+        const res = await techQC(file, info.kind, preset, thresholds, (p, label) => patch(id, { analyzing: { p, label } }), info.probe);
+        patch(id, { tech: res.issues, analyzing: undefined });
+      } catch (err) {
+        patch(id, { analyzing: undefined, techError: err instanceof Error ? err.message : String(err) });
+      }
+    });
+  };
 
   const addFiles = async (files: File[]) => {
     const expanded: { file: File; folder?: string }[] = [];
@@ -94,7 +127,9 @@ export function ValidateView() {
     setRows((prev) => [...prev, ...newRows]);
     for (const r of newRows) {
       try {
-        patch(r.id, { info: await readMediaInfo(r.file), loading: false });
+        const info = await readMediaInfo(r.file);
+        patch(r.id, { info, loading: false });
+        analyze(r.id, r.file, info);
       } catch (err) {
         patch(r.id, { loading: false, info: { kind: 'image', width: 0, height: 0, error: err instanceof Error ? err.message : String(err) } });
       }
@@ -118,16 +153,23 @@ export function ValidateView() {
     return name;
   };
 
-  const fixFps = async (r: Row) => {
+  /** Corrige el video: medida marcada, fps del cliente, H.264 8 bits y tasa de bits para pantallas; luego lo vuelve a revisar. */
+  const fixVideo = async (r: Row) => {
+    if (!r.info || r.info.kind !== 'video') return;
     const c = checks.get(r.id);
-    const fps = c?.client?.requiredFps;
-    if (!fps || !r.info) return;
+    const preset = autoPreset(curName(r), clients, { width: r.info.width, height: r.info.height, fps: r.info.fps });
+    if (c?.client?.requiredFps) preset.fps = c.client.requiredFps;
     patch(r.id, { fixing: { p: 0, label: 'Preparando…' } });
     try {
-      const out = await convertForClientFps(r.file, r.info.probe, { width: r.info.width, height: r.info.height }, fps, (p, label) => patch(r.id, { fixing: { p, label } }));
+      const out = await convertVideo(
+        { file: r.file, probe: r.info.probe, options: { preset, rotation: 0, flipH: false, flipV: false, volumeDb: 0, audioMode: withAudio ? 'keep' : 'mute' }, speed: 'veryfast' },
+        (p, label) => patch(r.id, { fixing: { p, label } }),
+      );
       URL.revokeObjectURL(out.url);
-      patch(r.id, { fixed: { blob: out.blob, fps }, fixing: undefined });
-      toast(`Convertido a ${fps} fps.`, 'ok');
+      patch(r.id, { fixed: { blob: out.blob, fps: preset.fps, audio: withAudio && !!r.info.probe?.audio, width: preset.width, height: preset.height }, fixing: undefined, out: undefined });
+      toast(`Video corregido: ${preset.width}×${preset.height} · ${preset.fps} fps · ${(preset.videoBitrateKbps / 1000).toFixed(1)} Mbps.`, 'ok');
+      const fixedFile = new File([out.blob], curName(r).replace(/\.[^.]+$/, '.mp4'), { type: 'video/mp4' });
+      analyze(r.id, fixedFile, { ...r.info, width: preset.width, height: preset.height, fps: preset.fps, probe: undefined }, true);
     } catch (err) {
       patch(r.id, { fixing: undefined });
       toast(err instanceof Error ? err.message : String(err), 'error');
@@ -139,7 +181,9 @@ export function ValidateView() {
     const c = checks.get(r.id);
     const blob: Blob = r.fixed?.blob ?? r.file;
     const name = outName(r);
-    const out = r.info ? await prepareOutput(blob, name, r.info, c?.parsed?.marked, tol, exactSize) : { blob, outW: 0, outH: 0, adjusted: false, exact: false, note: 'Sin lectura' };
+    let out: OutputResult = r.info ? await prepareOutput(blob, name, r.fixed ? { ...r.info, width: r.fixed.width, height: r.fixed.height } : r.info, c?.parsed?.marked, tol, exactSize) : { blob, outW: 0, outH: 0, adjusted: false, exact: false, note: 'Sin lectura' };
+    const hasAudio = r.fixed ? r.fixed.audio : r.info?.probe ? !!r.info.probe.audio : true;
+    if (r.info?.kind === 'video' && !withAudio && hasAudio) out = { ...out, blob: await stripAudio(out.blob, name), note: `${out.note} Sin audio.` };
     patch(r.id, { out });
     return { name, out };
   };
@@ -155,7 +199,7 @@ export function ValidateView() {
       realH: r.info?.height ?? 0,
       fps: r.info?.kind === 'video' ? (r.fixed?.fps ?? r.info.fps) : undefined,
       out,
-      problems: (c?.issues ?? []).filter((i) => i.severity !== 'info').map((i) => `${i.title}: ${i.detail}`),
+      problems: issuesOf(r).filter((i) => i.severity !== 'info').map((i) => `${i.title}: ${i.detail}`),
     };
   };
 
@@ -207,18 +251,18 @@ export function ValidateView() {
       entry.screens.push({ name: c.screenName ?? '', width: c.parsed.marked.width, height: c.parsed.marked.height });
       byClient.set(c.client.code, entry);
     }
-    byClient.forEach((v, code) => learnFromDelivery(code, v.campaign, v.screens));
-    toast(byClient.size ? 'Campañas y pantallas registradas en los clientes.' : 'No hay piezas válidas para registrar.', byClient.size ? 'ok' : 'warn');
+    byClient.forEach((v, code) => learnFromDelivery(code, undefined, v.screens));
+    toast(byClient.size ? 'Medidas registradas en los clientes.' : 'No hay piezas válidas para registrar.', byClient.size ? 'ok' : 'warn');
   };
 
   const report = () => {
-    const lines = ['*Revisión de nomenclatura y medidas*', ''];
+    const lines = ['*Revisión de nomenclatura, medidas y calidad*', ''];
     for (const r of rows) {
       const s = statusOf(r);
       const c = checks.get(r.id);
       lines.push(`${s === 'approved' ? '✅' : s === 'warnings' ? '⚠️' : '❌'} ${curName(r)} — ${STATUS_LABEL[s]}`);
       if (r.out) lines.push(`   Entregado en ${r.out.outW}×${r.out.outH} — ${r.out.note}`);
-      c?.issues.filter((i) => i.severity !== 'info').forEach((i) => lines.push(`   • ${i.title}: ${i.detail}`));
+      issuesOf(r).filter((i) => i.severity !== 'info').forEach((i) => lines.push(`   • ${i.title}: ${i.detail}`));
       if (c?.suggestedName && c.suggestedName !== curName(r) && s !== 'approved') lines.push(`   → Debe llamarse: ${c.suggestedName}`);
     }
     return lines.join('\n');
@@ -232,7 +276,7 @@ export function ValidateView() {
         onFiles={(f) => void addFiles(f)}
         accept="image/*,video/*,.zip,.mov,.mkv"
         title="Arrastra la entrega del ejecutivo (archivos o ZIP)"
-        subtitle="Se valida la nomenclatura AAMMDD_CLIENTE_DESCRIPCIÓN_(ANCHOxALTO), la medida real con ±tolerancia y las reglas del cliente."
+        subtitle="Se valida el nombre, la medida real (±tolerancia), los fps del cliente y la calidad de cada arte: negros, congelados, códec, tasa de bits…"
         compact={rows.length > 0}
       />
       {unknownCodes.length > 0 && (
@@ -263,7 +307,7 @@ export function ValidateView() {
                 <Trash2 className="h-4 w-4" />
               </button>
             )}
-            <button type="button" className="btn-ghost !py-1.5 text-xs" disabled={!rows.length} onClick={learnAll} title="Guarda campañas y pantallas válidas en cada cliente">
+            <button type="button" className="btn-ghost !py-1.5 text-xs" disabled={!rows.length} onClick={learnAll} title="Guarda las medidas válidas en cada cliente">
               <Save className="h-3.5 w-3.5" /> Aprender medidas
             </button>
             <button
@@ -297,13 +341,26 @@ export function ValidateView() {
             <div className="mb-3 grid gap-1 sm:grid-cols-2">
               <Toggle checked={useSuggested} onChange={setUseSuggested} label="Usar el nombre sugerido en el ZIP" />
               <Toggle checked={exactSize} onChange={(v) => { setExactSize(v); setRows((p) => p.map((r) => ({ ...r, out: undefined }))); }} label={`Ajustar imágenes a la medida marcada (±${tol} px)`} />
+              {rows.some((r) => r.info?.kind === 'video') && (
+                <Toggle
+                  checked={withAudio}
+                  onChange={(v) => {
+                    setWithAudio(v);
+                    setRows((p) => p.map((r) => ({ ...r, out: undefined })));
+                  }}
+                  label={withAudio ? 'Exportar videos con audio · encendido' : 'Exportar videos con audio · apagado: salen sin audio'}
+                />
+              )}
             </div>
             {zipPct !== null && <ProgressBar value={zipPct / 100} label={`Empaquetando… ${zipPct.toFixed(0)}%`} />}
             <div className="space-y-2">
               {visible.map((r) => {
                 const c = checks.get(r.id);
                 const status = statusOf(r);
-                const needsFps = c?.issues.some((i) => /fps$/.test(i.title) && i.fixable);
+                const issues = issuesOf(r);
+                // Todo lo del nombre; de la revisión técnica solo lo que no es informativo.
+                const shown = [...(c?.issues ?? []), ...(r.tech ?? []).filter((i) => i.severity !== 'info')];
+                const needsFix = r.info?.kind === 'video' && !r.fixed && issues.some((i) => i.fixable && i.severity !== 'info');
                 return (
                   <div key={r.id} className="rounded-xl border border-white/[0.06] bg-ink-950/40 p-3">
                     <div className="flex gap-3">
@@ -333,7 +390,7 @@ export function ValidateView() {
                               </>
                             )}
                             <span className="chip">
-                              real {r.info?.width}×{r.info?.height}
+                              real {r.fixed?.width ?? r.info?.width}×{r.fixed?.height ?? r.info?.height}
                               {r.info?.kind === 'video' ? ` · ${r.fixed ? r.fixed.fps : r.info.fps ?? '?'} fps` : ''}
                             </span>
                             <span className="chip">{formatBytes(r.fixed?.blob.size ?? r.file.size)}</span>
@@ -341,9 +398,14 @@ export function ValidateView() {
                         )}
                       </div>
                       <div className="flex flex-col items-end gap-1">
-                        {needsFps && (
-                          <button type="button" className="btn-primary !px-2 !py-1 text-[11px]" disabled={!!r.fixing} onClick={() => void fixFps(r)}>
-                            <Wand2 className="h-3 w-3" /> A {c?.client?.requiredFps} fps
+                        {needsFix && (
+                          <button type="button" className="btn-primary !px-2 !py-1 text-[11px]" disabled={!!r.fixing || !!r.analyzing} onClick={() => void fixVideo(r)} title="Medida marcada, fps del cliente, H.264 y tasa de bits para pantallas">
+                            <Wand2 className="h-3 w-3" /> Corregir video
+                          </button>
+                        )}
+                        {r.techPending && r.info && (
+                          <button type="button" className="btn-ghost !px-2 !py-1 text-[11px]" onClick={() => analyze(r.id, r.file, r.info!, true)} title="Video pesado: el análisis puede tardar en el celular">
+                            <ScanSearch className="h-3 w-3" /> Analizar calidad
                           </button>
                         )}
                         <div className="flex gap-1">
@@ -364,6 +426,13 @@ export function ValidateView() {
                         <ProgressBar value={r.fixing.p} label={r.fixing.label} />
                       </div>
                     )}
+                    {r.analyzing && !r.fixing && (
+                      <div className="mt-2">
+                        <ProgressBar value={r.analyzing.p} label={`Calidad: ${r.analyzing.label}`} />
+                      </div>
+                    )}
+                    {r.techError && <p className="mt-1 text-[11px] text-red-300">No se pudo revisar la calidad: {r.techError}</p>}
+                    {r.techPending && <p className="mt-1 text-[11px] text-amber-300">Video pesado para el celular: toca “Analizar calidad” o revísalo en un PC.</p>}
                     {r.editing && (
                       <div className="mt-2 flex flex-wrap gap-2">
                         <input
@@ -391,9 +460,14 @@ export function ValidateView() {
                         {r.out.exact ? '✔' : '✘'} Entregada en {r.out.outW}×{r.out.outH} · {r.out.note}
                       </p>
                     )}
-                    {c && c.issues.length > 0 && (
+                    {r.tech && !r.analyzing && (
+                      <p className={`mt-1 text-[10px] ${r.tech.some((i) => i.severity !== 'info') ? 'text-amber-300' : 'text-emerald-300'}`}>
+                        {r.tech.some((i) => i.severity !== 'info') ? 'Calidad revisada: hay observaciones (abajo).' : `✔ Calidad revisada${r.fixed ? ' (versión corregida)' : ''}: sin problemas técnicos.`}
+                      </p>
+                    )}
+                    {shown.length > 0 && (
                       <ul className="mt-2 space-y-0.5">
-                        {c.issues.map((i) => (
+                        {shown.map((i) => (
                           <li key={i.id} className={`break-words text-[11px] ${i.severity === 'critical' ? 'text-red-300' : i.severity === 'warning' ? 'text-amber-300' : i.title === 'Nombre sugerido' ? 'font-mono text-cyan-200' : 'text-slate-400'}`}>
                             • <strong className="font-sans">{i.title}:</strong> {i.detail}
                           </li>
@@ -414,7 +488,7 @@ export function ValidateView() {
           <Empty
             icon={<ShieldCheck className="h-10 w-10" />}
             title="Sin archivos"
-            text="Arrastra un ZIP como 261218_BOSI_20% CON ADDI SOLO HOY.zip o los archivos sueltos. Se revisa fecha, cliente, pantalla, marcación (incluye HH y VV) contra la medida real y los fps exigidos."
+            text="Arrastra un ZIP como 261218_BOSI_20% CON ADDI SOLO HOY.zip o los archivos sueltos. En una sola pasada se revisa el nombre (fecha, cliente, marcación HH/VV) contra la medida real y los fps exigidos, y la calidad de cada arte: negros, congelados, códec, tasa de bits y exposición."
           />
         )}
       </Card>
