@@ -1,5 +1,5 @@
-import { useMemo, useRef, useState } from 'react';
-import { Building2, Download, Monitor, Plus, Ruler, Trash2, Upload } from 'lucide-react';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
+import { Building2, ChevronDown, ChevronRight, Download, MapPin, Monitor, Plus, Ruler, Trash2, Upload } from 'lucide-react';
 import type { Client, ClientFormat } from '../core/naming';
 import { aspectLabel, downloadBlob } from '../core/format';
 import { cleanCode, cleanText, isMallClient, isMeasureOnly, measureLabel, norm } from '../core/naming';
@@ -7,8 +7,21 @@ import { newClient, findClient } from '../core/clients';
 import { deleteClient, setClients, setTolerance, toast, upsertClient, useStore } from '../store';
 import { Card, Field, Toggle } from './ui';
 import { ImportScreens } from './ImportScreens';
+import { loadSites, sitesFor, sitesWithMeasure, type Site } from '../core/sites';
 
 function FormatsEditor({ client, onChange }: { client: Client; onChange: (f: ClientFormat[]) => void }) {
+  const tol = useStore((s) => s.tolerancePx);
+  /** Pantallas del cliente según el Loop Snapshot de Broadsign. */
+  const [sites, setSites] = useState<Site[]>([]);
+  const [open, setOpen] = useState<string | null>(null);
+  useEffect(() => {
+    let alive = true;
+    setOpen(null);
+    void loadSites().then((rows) => alive && setSites(sitesFor(client, rows)));
+    return () => {
+      alive = false;
+    };
+  }, [client.code, client.name]);
   const [name, setName] = useState('');
   const [w, setW] = useState('');
   const [h, setH] = useState('');
@@ -69,9 +82,25 @@ function FormatsEditor({ client, onChange }: { client: Client; onChange: (f: Cli
               </tr>
             </thead>
             <tbody>
-              {sorted.map((f) => (
-                <tr key={f.name} className="border-t border-white/[0.04]">
-                  <td className="px-3 py-1.5 text-slate-100">{f.name}</td>
+              {sorted.map((f) => {
+                const here = sitesWithMeasure(sites, f.width, f.height, tol);
+                const isOpen = open === f.name;
+                return (
+                <Fragment key={f.name}>
+                <tr className="border-t border-white/[0.04]">
+                  <td className="px-3 py-1.5 text-slate-100">
+                    {f.name}
+                    {here.length === 1 && (
+                      <span className="mt-0.5 flex items-center gap-1 text-[10px] text-slate-400" title={here[0].full}>
+                        <MapPin className="h-3 w-3 shrink-0 text-accent" /> {here[0].label}
+                      </span>
+                    )}
+                    {here.length > 1 && (
+                      <button type="button" className="mt-0.5 flex items-center gap-1 text-[10px] text-accent hover:underline" onClick={() => setOpen(isOpen ? null : f.name)} aria-expanded={isOpen}>
+                        {isOpen ? <ChevronDown className="h-3 w-3" /> : <ChevronRight className="h-3 w-3" />} {here.length} sitios con esta medida
+                      </button>
+                    )}
+                  </td>
                   <td className="px-3 py-1.5 font-mono text-slate-300">
                     {f.width}×{f.height}
                   </td>
@@ -83,11 +112,37 @@ function FormatsEditor({ client, onChange }: { client: Client; onChange: (f: Cli
                     </button>
                   </td>
                 </tr>
-              ))}
+                {isOpen && (
+                  <tr className="bg-white/[0.02]">
+                    <td colSpan={5} className="px-3 pb-2 pt-1">
+                      <ul className="space-y-0.5">
+                        {here.map((s) => (
+                          <li key={s.full} className="flex items-center gap-1.5 text-[11px] text-slate-300" title={s.full}>
+                            <MapPin className="h-3 w-3 shrink-0 text-accent" />
+                            <span>{s.label}</span>
+                            <span className="ml-auto font-mono text-[10px] text-slate-500">
+                              {s.width}×{s.height} · {s.country}
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    </td>
+                  </tr>
+                )}
+                </Fragment>
+                );
+              })}
             </tbody>
           </table>
         </div>
-      ) : (
+      ) : null}
+      {sorted.length > 0 && sites.length > 0 && (
+        <p className="text-[10px] text-slate-500">
+          <MapPin className="mr-1 inline h-3 w-3 text-accent" />
+          {sites.length} pantalla(s) de {client.code} en Broadsign (Loop Snapshot, diciembre 2026). Los sitios se muestran debajo de cada medida.
+        </p>
+      )}
+      {sorted.length ? null : (
         <p className="text-[11px] text-slate-500">Sin medidas todavía. Agrégalas aquí o se irán aprendiendo con las entregas.</p>
       )}
     </div>

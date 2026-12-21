@@ -145,7 +145,7 @@ export function technicalRules(probe: MediaProbe, preset: Preset, thresholds: QC
     const bpp = (vKbps * 1000) / (v.width * v.height * fps);
     const factor = codec === 'hevc' || codec === 'vp9' || codec === 'av1' ? 0.6 : 1;
     const min = thresholds.minBitsPerPixel * factor;
-    // El objetivo del equipo (6000 kbps en pantallas) manda: no se avisa de tasa baja si el video lo cumple.
+    // El objetivo del equipo (5000 kbps en pantallas) manda: no se avisa de tasa baja si el video lo cumple.
     const belowTarget = vKbps < preset.videoBitrateKbps * 0.8;
     if (vKbps > preset.videoBitrateKbps * 1.15) {
       out.push(
