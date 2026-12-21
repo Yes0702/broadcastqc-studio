@@ -177,3 +177,72 @@ export function brandIssues(id: string, ocrText: string | undefined, selected: C
     },
   ];
 }
+
+// ---------- Revisión de la entrega completa ----------
+
+export interface Suspect {
+  client: Client;
+  /** Textos leídos en los artes que nombran a ese cliente. */
+  read: string[];
+  /** Medidas de las piezas que solo tiene registradas ese cliente (no el elegido). */
+  measures: string[];
+}
+
+/**
+ * Otros clientes a los que apunta la entrega, mirando TODAS las piezas juntas: el texto leído en
+ * cualquier arte y las medidas que no son del cliente elegido pero sí de otro. Así, si un arte
+ * delata al cliente real, la alerta sale en todas las piezas de la entrega.
+ */
+export function deliverySuspects(
+  pieces: { ocr?: string; width?: number; height?: number }[],
+  selected: Client | undefined,
+  clients: Client[],
+  tolerance: number,
+): Suspect[] {
+  if (!selected) return [];
+  const map = new Map<string, Suspect>();
+  const get = (c: Client) => {
+    let s = map.get(c.id);
+    if (!s) map.set(c.id, (s = { client: c, read: [], measures: [] }));
+    return s;
+  };
+  const near = (w: number, h: number, fw: number, fh: number) => Math.abs(w - fw) <= tolerance && Math.abs(h - fh) <= tolerance;
+  for (const p of pieces) {
+    if (p.ocr) for (const o of brandCheck(p.ocr, selected, clients).others) if (!get(o.client).read.includes(o.phrase)) get(o.client).read.push(o.phrase);
+    const w = p.width ?? 0;
+    const h = p.height ?? 0;
+    if (!w || !h || !selected.formats.length) continue;
+    if (near(w, h, 1920, 1080) || near(w, h, 1080, 1920)) continue;
+    if (selected.formats.some((f) => near(w, h, f.width, f.height))) continue;
+    const owners = clients.filter((c) => c.id !== selected.id && c.formats.some((f) => near(w, h, f.width, f.height)));
+    // Una medida que tienen muchos clientes no dice de quién es.
+    if (owners.length === 0 || owners.length > 3) continue;
+    for (const c of owners) if (!get(c).measures.includes(`${w}×${h}`)) get(c).measures.push(`${w}×${h}`);
+  }
+  // Primero el que más pruebas tiene (texto leído pesa más que una medida).
+  return [...map.values()]
+    .map((s) => ({ s, score: s.read.length * 2 + s.measures.length }))
+    .sort((a, b) => b.score - a.score)
+    .map((x) => x.s);
+}
+
+export function suspectText(s: Suspect): string {
+  const why = [s.read.length ? `en el arte se lee ${s.read.map((r) => `«${r}»`).join(', ')}` : '', s.measures.length ? `${s.measures.length > 1 ? 'las medidas' : 'la medida'} ${s.measures.join(', ')} ${s.measures.length > 1 ? 'son' : 'es'} de ese cliente` : '']
+    .filter(Boolean)
+    .join(' y ');
+  return `${s.client.code} (${why})`;
+}
+
+/** Alerta de la entrega, la misma en cada pieza. Solo avisa: no impide descargar. */
+export function deliveryBrandIssues(id: string, suspects: Suspect[], selected: Client | undefined): QCIssue[] {
+  if (!suspects.length || !selected) return [];
+  return [
+    {
+      id: `brand-${id}`,
+      severity: 'warning',
+      category: 'contenido',
+      title: '¿Arte de otro cliente?',
+      detail: `La entrega está como ${selected.code}, pero apunta a ${suspects.slice(0, 3).map(suspectText).join('; ')}. Revisa el cliente antes de programar. Si es un aliado o un medio de pago, ignora esta alerta: no impide descargar.`,
+    },
+  ];
+}

@@ -155,7 +155,7 @@ export function technicalRules(probe: MediaProbe, preset: Preset, thresholds: QC
           severity: 'warning',
           category: 'video',
           title: 'Tasa de bits muy alta para pantallas',
-          detail: `${Math.round(vKbps)} kbps; para las pantallas se deja en ${preset.videoBitrateKbps} kbps. El archivo pesa de más y algunos players se traban. "Corregir video" lo deja en ${preset.videoBitrateKbps} kbps y conserva los ${preset.fps} fps.`,
+          detail: `${Math.round(vKbps)} kbps; para las pantallas se deja en ${preset.videoBitrateKbps} kbps. El archivo pesa de más y algunos players se traban. "Corregir video" lo deja en ${preset.videoBitrateKbps} kbps.`,
           fixable: true,
         }),
       );

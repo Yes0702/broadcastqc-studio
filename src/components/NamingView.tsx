@@ -3,7 +3,8 @@ import { Archive, Copy, FileSignature, Loader2, Trash2, Wand2, Lightbulb, Downlo
 import type { QCIssue } from '../types';
 import { autoPreset, deliveryPreset, fixBitrate } from '../core/autoPreset';
 import { techQC } from '../core/techQC';
-import { brandCheck, brandIssues, readArtText } from '../core/brandCheck';
+import { brandCheck, deliveryBrandIssues, deliverySuspects, readArtText, suspectText } from '../core/brandCheck';
+import { FpsSelect, fpsChoiceIssue, targetFps } from './FpsSelect';
 import { isHeavyForDevice } from '../core/device';
 import { buildName, cleanText, dateCode, findScreenInText, formatDateEs, markingText, matchFormats, namedFormats, norm, requiredFpsFor, splitExt, withinTolerance, type Client } from '../core/naming';
 import { readMediaInfo, isImageName, isVideoName, type MediaInfo } from '../core/mediaInfo';
@@ -70,6 +71,8 @@ export function NamingView() {
   const [adjust, setAdjust] = useState(true);
   /** Por defecto los videos salen sin audio: casi ninguna pantalla tiene sonido. */
   const [withAudio, setWithAudio] = useState(false);
+  /** Fotogramas con que salen los videos corregidos (29.97 por defecto). */
+  const [fpsChoice, setFpsChoice] = useState('29.97');
   const thresholds = useStore((s) => s.thresholds);
   const queue = useRef<Promise<unknown>>(Promise.resolve());
 
@@ -142,6 +145,12 @@ export function NamingView() {
     return buildName({ date: dateObj, clientCode: client.code, description: campaign, screen: r.screen, marking: markingText(r.markW, r.markH, client.useHHVV, 0), ext });
   };
 
+  /** Otros clientes a los que apunta la entrega completa (texto leído en cualquier arte o medidas de otro cliente). */
+  const suspects = useMemo(
+    () => deliverySuspects(rows.map((r) => ({ ocr: r.ocr, width: r.info?.width, height: r.info?.height })), client, clients, tol),
+    [rows, client, clients, tol],
+  );
+
   const rowIssues = (r: Row): QCIssue[] => {
     const name = finalName(r);
     if (!name || !r.info) return [];
@@ -161,10 +170,11 @@ export function NamingView() {
       });
     }
     if (r.info.error) res.push({ id: `er-${r.id}`, severity: 'warning', category: 'tecnico', title: 'Lectura parcial', detail: r.info.error });
-    res.push(...brandIssues(r.id, r.ocr, client, clients));
+    res.push(...deliveryBrandIssues(r.id, suspects, client));
     // Revisión técnica: solo lo que no es informativo.
     // Sin audio en la descarga, los avisos de audio no aplican.
     res.push(...(r.tech ?? []).filter((i) => i.severity !== 'info' && (withAudio || i.category !== 'audio')));
+    if (r.info.kind === 'video') res.push(...fpsChoiceIssue(r.id, r.fixed?.fps ?? r.info.fps, fpsChoice, requiredFpsFor(client, name)));
     return res;
   };
 
@@ -256,7 +266,7 @@ export function NamingView() {
     if (!client || !r.info || r.info.kind !== 'video' || !r.markW || !r.markH) return;
     const name = finalName(r) ?? r.file.name;
     const fps = requiredFpsFor(client, name);
-    const preset = fixBitrate(deliveryPreset({ ...client, requiredFps: fps }, r.markW, r.markH, r.info.fps), r.info.probe?.totalBitrateKbps, withAudio && !!r.info.probe?.audio);
+    const preset = fixBitrate(deliveryPreset({ ...client, requiredFps: fps }, r.markW, r.markH, targetFps(fpsChoice, r.info.fps, fps)), r.info.probe?.totalBitrateKbps, withAudio && !!r.info.probe?.audio);
     patch(r.id, { fixing: { p: 0, label: 'Preparando…' } });
     try {
       const out = await convertVideo(
@@ -353,6 +363,22 @@ export function NamingView() {
           }
         >
           {zipPct !== null && <ProgressBar value={zipPct / 100} label={`Empaquetando… ${zipPct.toFixed(0)}%`} />}
+          {client && suspects.length > 0 && (
+            <div className="mb-3 rounded-xl border border-amber-400/40 bg-amber-400/10 p-3 text-sm text-amber-100" role="alert">
+              <p className="font-semibold">⚠ ¿Estas piezas son de otro cliente?</p>
+              <p className="mt-1 text-xs leading-relaxed">
+                Elegiste <b>{client.code}</b>, pero la entrega apunta a {suspects.slice(0, 3).map(suspectText).join('; ')}.
+              </p>
+              <div className="mt-2 flex flex-wrap gap-2">
+                {suspects.slice(0, 3).map((s) => (
+                  <button key={s.client.id} type="button" className="btn-primary !py-1.5 text-xs" onClick={() => setClientId(s.client.id)}>
+                    Cambiar a {s.client.code}
+                  </button>
+                ))}
+              </div>
+              <p className="mt-1 text-[10px] text-amber-200/70">Solo es una alerta: si el cliente es el correcto, puedes descargar igual.</p>
+            </div>
+          )}
           {rows.length > 0 && (
             <div className="mb-2 space-y-1">
               {rows.some((r) => r.info?.kind === 'video') && (
@@ -365,6 +391,19 @@ export function NamingView() {
                     if (hadFixed) toast('Cambió el audio: vuelve a corregir los videos.', 'warn');
                   }}
                   label={withAudio ? 'Exportar videos con audio · encendido: salen con su audio' : 'Exportar videos con audio · apagado: salen sin audio (por defecto)'}
+                />
+              )}
+              {rows.some((r) => r.info?.kind === 'video') && (
+                <FpsSelect
+                  value={fpsChoice}
+                  onChange={(v) => {
+                    setFpsChoice(v);
+                    // Los ya corregidos vuelven a su original: se revisa de nuevo para mostrar su estado real.
+                    rows.filter((r) => r.fixed && r.info).forEach((r) => analyze(r.id, r.file, r.info!, true, true));
+                    const hadFixed = rows.some((r) => r.fixed);
+                    setRows((p) => p.map((r) => ({ ...r, out: undefined, fixed: undefined })));
+                    if (hadFixed) toast('Cambiaron los fotogramas: vuelve a corregir los videos.', 'warn');
+                  }}
                 />
               )}
               <Toggle checked={adjust} onChange={(v) => { setAdjust(v); setRows((p) => p.map((r) => ({ ...r, out: undefined }))); }} label={`Ajustar las imágenes a la medida marcada al descargar (±${tol} px)`} />

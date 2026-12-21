@@ -7,7 +7,8 @@ import { readMediaInfo, isImageName, isVideoName, type MediaInfo } from '../core
 import { convertVideo, stripAudio } from '../core/convert';
 import { autoPreset, fixBitrate } from '../core/autoPreset';
 import { techQC } from '../core/techQC';
-import { brandCheck, brandIssues, readArtText } from '../core/brandCheck';
+import { brandCheck, deliveryBrandIssues, deliverySuspects, readArtText, type Suspect } from '../core/brandCheck';
+import { FpsSelect, fpsChoiceIssue, targetFps } from './FpsSelect';
 import { isHeavyForDevice } from '../core/device';
 import { prepareOutput, validationText, type OutputResult, type ValidationEntry } from '../core/deliveryExport';
 import { buildZip } from '../core/imageBatch';
@@ -73,6 +74,8 @@ export function ValidateView() {
   const [filter, setFilter] = useState<'all' | 'problems'>('all');
   /** Por defecto los videos salen sin audio. */
   const [withAudio, setWithAudio] = useState(false);
+  /** Fotogramas con que salen los videos corregidos (29.97 por defecto). */
+  const [fpsChoice, setFpsChoice] = useState('29.97');
   const thresholds = useStore((s) => s.thresholds);
   const queue = useRef<Promise<unknown>>(Promise.resolve());
 
@@ -96,7 +99,31 @@ export function ValidateView() {
   /** Cliente de la pieza: el del nombre o, si el nombre está mal, el que se reconozca en él. */
   const clientOf = (r: Row) => checks.get(r.id)?.client ?? guessClient(curName(r), clients);
   /** Hallazgos del nombre + hallazgos técnicos del arte. */
-  const issuesOf = (r: Row): QCIssue[] => [...(checks.get(r.id)?.issues ?? []), ...brandIssues(r.id, r.ocr, clientOf(r), clients), ...(r.tech ?? []).filter((i) => withAudio || i.category !== 'audio')];
+  /** Por cliente: otros clientes a los que apunta su entrega (todas sus piezas juntas). */
+  const suspectsByClient = useMemo(() => {
+    const groups = new Map<string, { client: NonNullable<ReturnType<typeof clientOf>>; pieces: { ocr?: string; width?: number; height?: number }[] }>();
+    for (const r of rows) {
+      const c = clientOf(r);
+      if (!c) continue;
+      const g = groups.get(c.id) ?? { client: c, pieces: [] };
+      g.pieces.push({ ocr: r.ocr, width: r.info?.width, height: r.info?.height });
+      groups.set(c.id, g);
+    }
+    const out = new Map<string, Suspect[]>();
+    for (const [id, g] of groups) out.set(id, deliverySuspects(g.pieces, g.client, clients, tol));
+    return out;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rows, checks, clients, tol]);
+
+  const issuesOf = (r: Row): QCIssue[] => {
+    const c = clientOf(r);
+    return [
+      ...(checks.get(r.id)?.issues ?? []),
+      ...deliveryBrandIssues(r.id, c ? suspectsByClient.get(c.id) ?? [] : [], c),
+      ...(r.tech ?? []).filter((i) => withAudio || i.category !== 'audio'),
+      ...(r.info?.kind === 'video' ? fpsChoiceIssue(r.id, r.fixed?.fps ?? r.info.fps, fpsChoice, requiredFpsFor(c, curName(r))) : []),
+    ];
+  };
   const statusOf = (r: Row): QCStatus => (r.loading || r.analyzing ? 'analyzing' : r.info ? statusFromIssues(issuesOf(r)) : 'error');
 
   /** Encola la revisión técnica de una pieza (una a la vez: el motor de video es uno solo). */
@@ -172,7 +199,7 @@ export function ValidateView() {
     const c = checks.get(r.id);
     let preset = autoPreset(curName(r), clients, { width: r.info.width, height: r.info.height, fps: r.info.fps });
     const req = requiredFpsFor(c?.client, curName(r));
-    if (req) preset.fps = req;
+    preset.fps = targetFps(fpsChoice, r.info.fps, req);
     preset = fixBitrate(preset, r.info.probe?.totalBitrateKbps, withAudio && !!r.info.probe?.audio);
     patch(r.id, { fixing: { p: 0, label: 'Preparando…' } });
     try {
@@ -364,6 +391,17 @@ export function ValidateView() {
                     setRows((p) => p.map((r) => ({ ...r, out: undefined })));
                   }}
                   label={withAudio ? 'Exportar videos con audio · encendido' : 'Exportar videos con audio · apagado: salen sin audio'}
+                />
+              )}
+              {rows.some((r) => r.info?.kind === 'video') && (
+                <FpsSelect
+                  value={fpsChoice}
+                  onChange={(v) => {
+                    setFpsChoice(v);
+                    // Los ya corregidos vuelven a su original: se revisa de nuevo para mostrar su estado real.
+                    rows.filter((r) => r.fixed && r.info).forEach((r) => analyze(r.id, r.file, r.info!, true, true));
+                    setRows((p) => p.map((r) => ({ ...r, out: undefined, fixed: undefined })));
+                  }}
                 />
               )}
             </div>
