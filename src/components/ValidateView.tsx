@@ -10,7 +10,7 @@ import { techQC } from '../core/techQC';
 import { brandCheck, deliveryBrandIssues, deliverySuspects, readArtText, type Suspect } from '../core/brandCheck';
 import { FpsSelect, fpsChoiceIssue, targetFps } from './FpsSelect';
 import { isHeavyForDevice } from '../core/device';
-import { prepareOutput, validationText, type OutputResult, type ValidationEntry } from '../core/deliveryExport';
+import { prepareOutput, type OutputResult, type ValidationEntry } from '../core/deliveryExport';
 import { buildZip } from '../core/imageBatch';
 import { statusFromIssues } from '../core/qcRules';
 import { formatDateEs, requiredFpsFor } from '../core/naming';
@@ -271,11 +271,10 @@ export function ValidateView() {
         entries.push(entryOf(r, name, out));
       }
       const title = folder ?? 'entrega';
-      files.push({ name: `${title}/VALIDACION.txt`, blob: new Blob([validationText(title, entries, tol)], { type: 'text/plain;charset=utf-8' }) });
       const zip = await buildZip(files, setZipPct);
       downloadBlob(zip, `${title}.zip`);
       const adjusted = entries.filter((e) => e.out?.adjusted).length;
-      toast(`ZIP listo con VALIDACION.txt. ${adjusted} arte(s) ajustado(s) a la medida marcada.`, 'ok');
+      toast(`ZIP listo, solo con las piezas. ${adjusted} arte(s) ajustado(s) a la medida marcada.`, 'ok');
     } catch (err) {
       toast(`No se pudo crear el ZIP: ${err instanceof Error ? err.message : String(err)}`, 'error');
     } finally {

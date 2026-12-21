@@ -16,7 +16,7 @@ import { learnFromDelivery, toast, useStore } from '../store';
 import { ClientPicker } from './ClientPicker';
 import { DropZone } from './DropZone';
 import { Card, Empty, Field, ProgressBar, StatusIcon, Toggle } from './ui';
-import { prepareOutput, validationText, type OutputResult, type ValidationEntry } from '../core/deliveryExport';
+import { prepareOutput, type OutputResult, type ValidationEntry } from '../core/deliveryExport';
 import { STATUS_LABEL } from '../core/report';
 import { statusFromIssues } from '../core/qcRules';
 
@@ -249,11 +249,10 @@ export function NamingView() {
           problems: issues.filter((i) => i.severity !== 'info').map((i) => `${i.title}: ${i.detail}`),
         });
       }
-      files.push({ name: `${folderName}/VALIDACION.txt`, blob: new Blob([validationText(folderName, entries, tol)], { type: 'text/plain;charset=utf-8' }) });
       const zip = await buildZip(files, setZipPct);
       downloadBlob(zip, `${folderName}.zip`);
       registerLearning();
-      toast(blocking ? 'ZIP descargado, pero hay piezas con errores críticos: revísalas antes de enviar.' : 'ZIP listo con VALIDACION.txt. Lo aprendido de este cliente quedó guardado.', blocking ? 'warn' : 'ok');
+      toast(blocking ? 'ZIP descargado, pero hay piezas con errores críticos: revísalas antes de enviar.' : 'ZIP listo, solo con las piezas. Lo aprendido de este cliente quedó guardado.', blocking ? 'warn' : 'ok');
     } catch (err) {
       toast(`No se pudo crear el ZIP: ${err instanceof Error ? err.message : String(err)}`, 'error');
     } finally {
@@ -356,7 +355,7 @@ export function NamingView() {
               >
                 <Copy className="h-3.5 w-3.5" /> Copiar nombres
               </button>
-              <button type="button" className="btn-primary !py-1.5 text-xs" disabled={!ready.length || zipPct !== null || rows.some((r) => r.analyzing || r.fixing)} onClick={() => void downloadZip()} title="Descarga todas las piezas renombradas, revisadas y corregidas, con VALIDACION.txt">
+              <button type="button" className="btn-primary !py-1.5 text-xs" disabled={!ready.length || zipPct !== null || rows.some((r) => r.analyzing || r.fixing)} onClick={() => void downloadZip()} title="Descarga todas las piezas renombradas, revisadas y corregidas">
                 <Archive className="h-3.5 w-3.5" /> Descargar ZIP
               </button>
             </div>
