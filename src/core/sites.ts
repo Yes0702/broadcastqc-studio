@@ -1,20 +1,29 @@
 /**
- * Sitios (pantallas) de cada cliente según el Loop Snapshot de Broadsign (diciembre 2026).
+ * Pantallas (locales) de cada cliente según el Loop Snapshot de Broadsign (diciembre 2026).
  * Es un dato fijo que viaja con la app (no se guarda en el navegador) y se carga solo al abrir Clientes.
+ * Las pantallas que en Broadsign no tienen medida se toman como HH (1920x1080) y quedan marcadas como asumidas.
  */
 import type { Client } from './naming';
 
-/** [cliente en Broadsign, nombre de la pantalla, ancho, alto, país] */
-type Row = [string, string, number, number, string];
+/** [cliente, nombre en Broadsign, ancho, alto, país, ciudad, ID del display, medida asumida (1), local, frames] */
+type Row = [string, string, number, number, string, string, string, number, string, string];
 
 export interface Site {
-  /** Nombre completo en Broadsign. */
+  /** Nombre completo del display en Broadsign. */
   full: string;
-  /** Nombre corto: ciudad · sitio · pantalla. */
+  /** Local o sitio (lo que sigue al cliente en el nombre). */
+  site: string;
+  /** Nombre corto: país · ciudad · local. */
   label: string;
   width: number;
   height: number;
   country: string;
+  city: string;
+  /** ID del display unit en Broadsign. */
+  id: string;
+  /** Sin medida en Broadsign: se toma como HH. */
+  assumed: boolean;
+  frames: string;
 }
 
 let cache: Promise<Row[]> | null = null;
@@ -30,41 +39,33 @@ const key = (s: string) =>
     .toUpperCase()
     .replace(/[^A-Z0-9]/g, '');
 
-/** "INS_EC_Tennis_UIO_Quicentro_LED 3x1 (1200x577)" → "EC · UIO · Quicentro · LED 3x1" */
-function labelOf(full: string, clientIdx: number, parts: string[]): string {
-  const before = parts.slice(1, clientIdx);
-  const after = parts.slice(clientIdx + 1);
-  const clean = (s: string) =>
-    s
-      .replace(/\(\s*\d{2,5}\s*[xX×]\s*\d{2,5}[^)]*\)/g, '')
-      .replace(/\b\d{2,5}\s*[xX×]\s*\d{2,5}\b/g, '')
-      .replace(/\s+/g, ' ')
-      .trim();
-  const label = [...before, ...after].map(clean).filter(Boolean).join(' · ');
-  return label || full;
-}
-
 /** Nombres con que algunos clientes aparecen en Broadsign. */
 const ALIASES: Record<string, string[]> = {
   FUNDACIONUNIVERSITARIAMARIACANO: ['FUMC'],
 };
 
-/** Pantallas del cliente con medida, según Broadsign. */
+/** Pantallas del cliente según Broadsign (cada display ya viene asignado a su cliente). */
 export function sitesFor(client: Pick<Client, 'code' | 'name'>, rows: Row[]): Site[] {
   const base = [key(client.code), key(client.name)].filter((k) => k.length >= 2);
   const keys = [...new Set([...base, ...base.flatMap((k) => ALIASES[k] ?? [])])];
-  // Igual, o el nombre en Broadsign empieza por el del cliente ("Aviatur Pasabordo", "NISSAN-TOUCH").
+  // Igual, o un nombre empieza por el otro (clientes renombrados: "AVIATUR PASABORDO", "NISSAN TOUCH").
   const hit = (txt: string) => {
     const t = key(txt);
-    return keys.some((k) => t === k || (k.length >= 5 && t.startsWith(k)));
+    return keys.some((k) => t === k || (k.length >= 5 && t.startsWith(k)) || (t.length >= 5 && k.startsWith(t)));
   };
   const out: Site[] = [];
-  for (const [cli, full, width, height, country] of rows) {
-    const parts = full.split('_').filter((p) => p.trim());
-    let idx = parts.findIndex(hit);
-    if (idx < 0 && !hit(cli)) continue;
-    if (idx < 0) idx = parts.findIndex((p) => key(p) === key(cli));
-    out.push({ full, label: idx > 0 ? labelOf(full, idx, parts) : full, width, height, country });
+  for (const [cli, full, width, height, country, city, id, assumed, site, frames] of rows) {
+    if (!hit(cli)) continue;
+    const label = [country, city, site].filter(Boolean).join(' · ');
+    out.push({ full, site: site || full, label, width, height, country, city, id, assumed: assumed === 1, frames });
+  }
+  // Centros comerciales sin pantallas propias: las del Circuito Enmedio que están en ese centro ("ENM_BOG_CC_TITAN PLAZA_…").
+  if (!out.length) {
+    const mall = keys.map((k) => k.replace(/^(CC|CENTROCOMERCIAL)/, '')).filter((k) => k.length >= 4);
+    for (const [cli, full, width, height, country, city, id, assumed, site, frames] of rows) {
+      if (cli !== 'CIRCUITO ENMEDIO' || !full.split('_').some((p) => mall.includes(key(p)))) continue;
+      out.push({ full, site, label: [country, city, site].filter(Boolean).join(' · '), width, height, country, city, id, assumed: assumed === 1, frames });
+    }
   }
   return out.sort((a, b) => a.label.localeCompare(b.label));
 }

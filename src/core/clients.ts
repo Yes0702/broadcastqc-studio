@@ -137,7 +137,7 @@ interface NetSeed {
 }
 
 /**
- * Clientes de toda la red (Loop Snapshot de Broadsign, diciembre 2026): solo medidas y países.
+ * Clientes de toda la red (Loop Snapshot de Broadsign, diciembre 2026, revisado pantalla por pantalla; las pantallas sin medida cuentan como HH): solo medidas y países.
  * Si el cliente ya existe, se le suman las medidas que no tenga y los países; no se borra nada.
  */
 function mergeNetwork(list: Partial<Client>[]): void {
@@ -163,7 +163,7 @@ function initialClients(): Client[] {
 }
 
 /** Sube este número al agregar clientes de ejemplo nuevos: se suman una sola vez a quien ya tenía la lista guardada. */
-const SEED_VERSION = 6;
+const SEED_VERSION = 7;
 const SEED_KEY = 'bqc.clients.seed';
 const FIX_KEY = 'bqc.clients.fix';
 
@@ -262,7 +262,8 @@ export function loadClients(): Client[] {
     const seedDone = Number(localStorage.getItem(SEED_KEY) ?? 1);
     if (seedDone < SEED_VERSION) {
       for (const seed of SEED_CLIENTS) if (!list.some((c) => c.code?.toUpperCase() === seed.code)) list.push(seed);
-      if (seedDone < 5) mergeNetwork(list);
+      // 7: red revisada pantalla por pantalla (las sin medida cuentan como HH): suma medidas y clientes nuevos.
+      if (seedDone < 7) mergeNetwork(list);
       localStorage.setItem(SEED_KEY, String(SEED_VERSION));
       localStorage.setItem(KEY, JSON.stringify(list));
     }

@@ -9,6 +9,46 @@ import { Card, Field, Toggle } from './ui';
 import { ImportScreens } from './ImportScreens';
 import { loadSites, sitesFor, sitesWithMeasure, type Site } from '../core/sites';
 
+/** Todos los campos de cada local, como vienen del Loop Snapshot. */
+function SitesTable({ sites }: { sites: Site[] }) {
+  return (
+    <div className="max-h-80 overflow-auto rounded-lg border border-white/[0.05]">
+      <table className="w-full text-left text-[11px]">
+        <thead className="sticky top-0 bg-ink-900/95 text-[9px] uppercase tracking-wider text-slate-500">
+          <tr>
+            <th className="px-2 py-1">País</th>
+            <th className="px-2 py-1">Ciudad</th>
+            <th className="px-2 py-1">Local / sitio</th>
+            <th className="px-2 py-1">Medida</th>
+            <th className="hidden px-2 py-1 md:table-cell">Frames</th>
+            <th className="hidden px-2 py-1 lg:table-cell">Display en Broadsign</th>
+            <th className="hidden px-2 py-1 md:table-cell">ID</th>
+          </tr>
+        </thead>
+        <tbody>
+          {sites.map((x) => (
+            <tr key={x.id + x.full} className="border-t border-white/[0.04] align-top text-slate-300">
+              <td className="px-2 py-1 font-mono text-slate-400">{x.country}</td>
+              <td className="px-2 py-1 font-mono text-slate-400">{x.city || '—'}</td>
+              <td className="px-2 py-1" title={x.full}>
+                {x.site}
+                <span className="block font-mono text-[9px] text-slate-500 lg:hidden">{x.full}</span>
+              </td>
+              <td className="whitespace-nowrap px-2 py-1 font-mono">
+                {x.width}×{x.height}
+                {x.assumed && <span className="block font-sans text-[9px] text-amber-300/80" title="Sin medida en Broadsign: se toma como HH">HH asumido</span>}
+              </td>
+              <td className="hidden px-2 py-1 text-slate-400 md:table-cell">{x.frames || '—'}</td>
+              <td className="hidden break-all px-2 py-1 font-mono text-[10px] text-slate-500 lg:table-cell">{x.full}</td>
+              <td className="hidden px-2 py-1 font-mono text-[10px] text-slate-500 md:table-cell">{x.id}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
 function FormatsEditor({ client, onChange }: { client: Client; onChange: (f: ClientFormat[]) => void }) {
   const tol = useStore((s) => s.tolerancePx);
   /** Pantallas del cliente según el Loop Snapshot de Broadsign. */
@@ -37,6 +77,8 @@ function FormatsEditor({ client, onChange }: { client: Client; onChange: (f: Cli
     setH('');
   };
   const sorted = [...client.formats].sort((a, b) => a.name.localeCompare(b.name));
+  const orphans = sites.filter((x) => !client.formats.some((f) => Math.abs(x.width - f.width) <= tol && Math.abs(x.height - f.height) <= tol));
+  const assumedAll = sites.filter((x) => x.assumed).length;
   return (
     <div className="space-y-2">
       <div className="grid grid-cols-[1fr_80px_80px_auto] gap-2">
@@ -85,19 +127,17 @@ function FormatsEditor({ client, onChange }: { client: Client; onChange: (f: Cli
               {sorted.map((f) => {
                 const here = sitesWithMeasure(sites, f.width, f.height, tol);
                 const isOpen = open === f.name;
+                const assumedHere = here.filter((x) => x.assumed).length;
                 return (
                 <Fragment key={f.name}>
                 <tr className="border-t border-white/[0.04]">
                   <td className="px-3 py-1.5 text-slate-100">
                     {f.name}
-                    {here.length === 1 && (
-                      <span className="mt-0.5 flex items-center gap-1 text-[10px] text-slate-400" title={here[0].full}>
-                        <MapPin className="h-3 w-3 shrink-0 text-accent" /> {here[0].label}
-                      </span>
-                    )}
-                    {here.length > 1 && (
-                      <button type="button" className="mt-0.5 flex items-center gap-1 text-[10px] text-accent hover:underline" onClick={() => setOpen(isOpen ? null : f.name)} aria-expanded={isOpen}>
-                        {isOpen ? <ChevronDown className="h-3 w-3" /> : <ChevronRight className="h-3 w-3" />} {here.length} sitios con esta medida
+                    {here.length > 0 && (
+                      <button type="button" className="mt-0.5 flex items-center gap-1 text-left text-[10px] text-accent hover:underline" onClick={() => setOpen(isOpen ? null : f.name)} aria-expanded={isOpen}>
+                        {isOpen ? <ChevronDown className="h-3 w-3 shrink-0" /> : <ChevronRight className="h-3 w-3 shrink-0" />}
+                        {here.length === 1 ? here[0].label : `${here.length} pantallas con esta medida`}
+                        {assumedHere > 0 && <span className="text-amber-300/80"> · {assumedHere} sin medida en Broadsign</span>}
                       </button>
                     )}
                   </td>
@@ -114,18 +154,8 @@ function FormatsEditor({ client, onChange }: { client: Client; onChange: (f: Cli
                 </tr>
                 {isOpen && (
                   <tr className="bg-white/[0.02]">
-                    <td colSpan={5} className="px-3 pb-2 pt-1">
-                      <ul className="space-y-0.5">
-                        {here.map((s) => (
-                          <li key={s.full} className="flex items-center gap-1.5 text-[11px] text-slate-300" title={s.full}>
-                            <MapPin className="h-3 w-3 shrink-0 text-accent" />
-                            <span>{s.label}</span>
-                            <span className="ml-auto font-mono text-[10px] text-slate-500">
-                              {s.width}×{s.height} · {s.country}
-                            </span>
-                          </li>
-                        ))}
-                      </ul>
+                    <td colSpan={5} className="px-2 pb-2 pt-1">
+                      <SitesTable sites={here} />
                     </td>
                   </tr>
                 )}
@@ -136,10 +166,24 @@ function FormatsEditor({ client, onChange }: { client: Client; onChange: (f: Cli
           </table>
         </div>
       ) : null}
-      {sorted.length > 0 && sites.length > 0 && (
+      {orphans.length > 0 && (
+        <div className="rounded-xl border border-amber-400/20 bg-amber-400/[0.04] p-2">
+          <button type="button" className="flex items-center gap-1 text-[11px] text-amber-200 hover:underline" onClick={() => setOpen(open === '__orphans' ? null : '__orphans')} aria-expanded={open === '__orphans'}>
+            {open === '__orphans' ? <ChevronDown className="h-3 w-3" /> : <ChevronRight className="h-3 w-3" />}
+            {orphans.length} pantalla(s) en Broadsign con medidas que el cliente no tiene registradas
+          </button>
+          {open === '__orphans' && (
+            <div className="mt-1.5">
+              <SitesTable sites={orphans} />
+            </div>
+          )}
+        </div>
+      )}
+      {sites.length > 0 && (
         <p className="text-[10px] text-slate-500">
           <MapPin className="mr-1 inline h-3 w-3 text-accent" />
-          {sites.length} pantalla(s) de {client.code} en Broadsign (Loop Snapshot, diciembre 2026). Los sitios se muestran debajo de cada medida.
+          {sites.length} pantalla(s) de {client.code} en Broadsign (Loop Snapshot, diciembre 2026). Despliega cada medida para ver todos sus locales.
+          {assumedAll > 0 && ` ${assumedAll} no tienen medida en Broadsign y se toman como HH (1920×1080).`}
         </p>
       )}
       {sorted.length ? null : (
