@@ -44,14 +44,25 @@ function labelOf(full: string, clientIdx: number, parts: string[]): string {
   return label || full;
 }
 
+/** Nombres con que algunos clientes aparecen en Broadsign. */
+const ALIASES: Record<string, string[]> = {
+  FUNDACIONUNIVERSITARIAMARIACANO: ['FUMC'],
+};
+
 /** Pantallas del cliente con medida, según Broadsign. */
 export function sitesFor(client: Pick<Client, 'code' | 'name'>, rows: Row[]): Site[] {
-  const keys = new Set([key(client.code), key(client.name)].filter((k) => k.length >= 2));
+  const base = [key(client.code), key(client.name)].filter((k) => k.length >= 2);
+  const keys = [...new Set([...base, ...base.flatMap((k) => ALIASES[k] ?? [])])];
+  // Igual, o el nombre en Broadsign empieza por el del cliente ("Aviatur Pasabordo", "NISSAN-TOUCH").
+  const hit = (txt: string) => {
+    const t = key(txt);
+    return keys.some((k) => t === k || (k.length >= 5 && t.startsWith(k)));
+  };
   const out: Site[] = [];
   for (const [cli, full, width, height, country] of rows) {
     const parts = full.split('_').filter((p) => p.trim());
-    let idx = parts.findIndex((p) => keys.has(key(p)));
-    if (idx < 0 && !keys.has(key(cli))) continue;
+    let idx = parts.findIndex(hit);
+    if (idx < 0 && !hit(cli)) continue;
     if (idx < 0) idx = parts.findIndex((p) => key(p) === key(cli));
     out.push({ full, label: idx > 0 ? labelOf(full, idx, parts) : full, width, height, country });
   }
