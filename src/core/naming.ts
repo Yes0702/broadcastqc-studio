@@ -23,6 +23,8 @@ export interface Client {
   requiredFps?: number;
   /** Los fps obligatorios aplican solo a takeovers (arte que cubre todas las pantallas del menú: 2X1 … 8X1). */
   fpsOnlyTakeover?: boolean;
+  /** Centro comercial: sus artes anuncian marcas de tiendas, así que no se alerta por marcas leídas. Sin valor = se deduce del nombre. */
+  isMall?: boolean;
   /** Duraciones permitidas en segundos (vacío = cualquiera). */
   durations: number[];
   /** Usar (HH)/(VV) en lugar de 1920x1080 / 1080x1920. */
@@ -75,6 +77,14 @@ export function isTakeoverName(name: string): boolean {
 }
 
 /** Fps que exige el cliente para esta pieza (KFC: solo takeovers). */
+/** ¿Es un centro comercial? Lo marcado en Clientes; si no, por el nombre (CC, CIMENTO, UNICENTRO, MALL, PLAZA, CENTRO COMERCIAL). */
+export function isMallClient(c: Pick<Client, 'code' | 'name' | 'isMall'> | undefined): boolean {
+  if (!c) return false;
+  if (c.isMall !== undefined) return c.isMall;
+  const t = norm(`${c.code} ${c.name}`);
+  return /^(CC|CIMENTO)\b/.test(norm(c.code)) || /\b(UNICENTRO|MALL|PLAZA|CENTRO COMERCIAL|NUESTRO ?BOGOTA)\b/.test(t);
+}
+
 export function requiredFpsFor(client: Pick<Client, 'requiredFps' | 'fpsOnlyTakeover'> | undefined, name: string): number | undefined {
   if (!client?.requiredFps) return undefined;
   if (client.fpsOnlyTakeover && !isTakeoverName(name)) return undefined;

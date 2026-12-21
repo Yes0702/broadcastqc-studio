@@ -273,6 +273,7 @@ export function loadClients(): Client[] {
       code: c.code ?? 'CLIENTE',
       requiredFps: c.requiredFps,
       fpsOnlyTakeover: c.fpsOnlyTakeover,
+      isMall: c.isMall,
       durations: c.durations ?? [],
       useHHVV: c.useHHVV ?? true,
       formats: c.formats ?? [],

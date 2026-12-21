@@ -3,7 +3,7 @@
  * aparece el nombre de OTRO cliente de la red. Es solo una alerta: no impide descargar.
  * Los logos que son puro dibujo (sin letras legibles) no se pueden leer.
  */
-import type { Client } from './naming';
+import { isMallClient, type Client } from './naming';
 import type { QCIssue } from '../types';
 import { extractFrame } from './convert';
 
@@ -206,9 +206,11 @@ export function deliverySuspects(
     if (!s) map.set(c.id, (s = { client: c, read: [], measures: [] }));
     return s;
   };
+  const mall = isMallClient(selected);
   const near = (w: number, h: number, fw: number, fh: number) => Math.abs(w - fw) <= tolerance && Math.abs(h - fh) <= tolerance;
   for (const p of pieces) {
-    if (p.ocr) for (const o of brandCheck(p.ocr, selected, clients).others) if (!get(o.client).read.includes(o.phrase)) get(o.client).read.push(o.phrase);
+    // En un centro comercial los artes anuncian sus tiendas: solo cuentan las medidas.
+    if (p.ocr && !mall) for (const o of brandCheck(p.ocr, selected, clients).others) if (!get(o.client).read.includes(o.phrase)) get(o.client).read.push(o.phrase);
     const w = p.width ?? 0;
     const h = p.height ?? 0;
     if (!w || !h || !selected.formats.length) continue;

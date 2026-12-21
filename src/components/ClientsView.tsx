@@ -2,7 +2,7 @@ import { useMemo, useRef, useState } from 'react';
 import { Building2, Download, Monitor, Plus, Ruler, Trash2, Upload } from 'lucide-react';
 import type { Client, ClientFormat } from '../core/naming';
 import { aspectLabel, downloadBlob } from '../core/format';
-import { cleanCode, cleanText, isMeasureOnly, measureLabel, norm } from '../core/naming';
+import { cleanCode, cleanText, isMallClient, isMeasureOnly, measureLabel, norm } from '../core/naming';
 import { newClient, findClient } from '../core/clients';
 import { deleteClient, setClients, setTolerance, toast, upsertClient, useStore } from '../store';
 import { Card, Field, Toggle } from './ui';
@@ -309,6 +309,9 @@ export function ClientsView() {
               </div>
               <div className="mt-2">
                 <Toggle checked={sel.useHHVV} onChange={(v) => save({ useHHVV: v })} label="Marcar 1920×1080 como (HH) y 1080×1920 como (VV)" />
+              </div>
+              <div className="mt-2">
+                <Toggle checked={isMallClient(sel)} onChange={(v) => save({ isMall: v })} label="Centro comercial: no alertar por marcas de tiendas en sus artes (solo por medidas)" />
               </div>
               <Field label="Notas para el equipo">
                 <textarea className="input min-h-[70px]" key={`n-${sel.id}`} defaultValue={sel.notes} onBlur={(e) => save({ notes: e.target.value })} />
