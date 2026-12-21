@@ -122,6 +122,7 @@ export const SEED_CLIENTS: Client[] = [
   measuresClient('ATLETICO NACIONAL', 'Atlético Nacional', ['HH', '512x576']),
   measuresClient('AVA', 'Ava', ['HH', 'VV']),
   measuresClient('AVIATUR', 'Aviatur', ['256x385']),
+  { ...measuresClient('FUNDACION UNIVERSITARIA MARIA CANO', 'Fundación Universitaria María Cano', ['1417x888', '1080x1440']), requiredFps: 29.97 },
 ];
 
 interface NetSeed {
@@ -162,7 +163,7 @@ function initialClients(): Client[] {
 }
 
 /** Sube este número al agregar clientes de ejemplo nuevos: se suman una sola vez a quien ya tenía la lista guardada. */
-const SEED_VERSION = 5;
+const SEED_VERSION = 6;
 const SEED_KEY = 'bqc.clients.seed';
 const FIX_KEY = 'bqc.clients.fix';
 
@@ -180,7 +181,7 @@ function toMeasuresOnly(c: Partial<Client> | undefined): boolean {
   return true;
 }
 
-const FIX_VERSION = 5;
+const FIX_VERSION = 6;
 
 /** Correcciones puntuales de datos de ejemplo ya guardados (solo si siguen con el valor viejo). */
 function applyFixes(list: Partial<Client>[]): boolean {
@@ -225,6 +226,23 @@ function applyFixes(list: Partial<Client>[]): boolean {
     kfc.fpsOnlyTakeover = true;
     if (!kfc.notes || kfc.notes.startsWith('Takeovers en distintas dimensiones')) {
       kfc.notes = 'Menús con pantallas HH y VV (videos o estáticos) y LED/videowall hasta 4K, en Colombia y Ecuador. Los takeovers (el arte que cubre todas las pantallas del menú: 2X1 a 8X1, horizontal o vertical) van a 15 fps.';
+    }
+    changed = true;
+  }
+  // 6: "INSTFUNDACION UNIVERSITARIA MARIA CANO" (INST_ es el prefijo de Broadsign) pasa a ser FUNDACION UNIVERSITARIA MARIA CANO.
+  const inst = byCode('INSTFUNDACION UNIVERSITARIA MARIA CANO');
+  if (done < 6 && inst) {
+    const target = byCode('FUNDACION UNIVERSITARIA MARIA CANO');
+    if (target && target !== inst) {
+      const formats = target.formats ?? [];
+      for (const f of inst.formats ?? []) if (!formats.some((x) => x.width === f.width && x.height === f.height)) formats.push(f);
+      target.formats = formats;
+      target.requiredFps = target.requiredFps ?? inst.requiredFps;
+      target.uses = (target.uses ?? 0) + (inst.uses ?? 0);
+      list.splice(list.indexOf(inst), 1);
+    } else {
+      inst.code = 'FUNDACION UNIVERSITARIA MARIA CANO';
+      inst.name = 'Fundación Universitaria María Cano';
     }
     changed = true;
   }

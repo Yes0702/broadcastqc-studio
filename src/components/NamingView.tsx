@@ -3,6 +3,7 @@ import { Archive, Copy, FileSignature, Loader2, Trash2, Wand2, Lightbulb, Downlo
 import type { QCIssue } from '../types';
 import { autoPreset, deliveryPreset } from '../core/autoPreset';
 import { techQC } from '../core/techQC';
+import { brandCheck, brandIssues, readArtText } from '../core/brandCheck';
 import { isHeavyForDevice } from '../core/device';
 import { buildName, cleanText, dateCode, findScreenInText, formatDateEs, markingText, matchFormats, namedFormats, norm, requiredFpsFor, splitExt, withinTolerance, type Client } from '../core/naming';
 import { readMediaInfo, isImageName, isVideoName, type MediaInfo } from '../core/mediaInfo';
@@ -34,6 +35,9 @@ interface Row {
   tech?: QCIssue[];
   analyzing?: { p: number; label: string };
   techError?: string;
+  /** Texto leído del arte (OCR), para la alerta de marca. */
+  ocr?: string;
+  ocrError?: string;
   techPending?: boolean;
   fixing?: { p: number; label: string };
   /** Resultado de la última descarga (medida verificada del archivo final). */
@@ -91,7 +95,7 @@ export function NamingView() {
   const patch = (id: string, p: Partial<Row>) => setRows((prev) => prev.map((r) => (r.id === id ? { ...r, ...p, out: 'out' in p ? p.out : undefined } : r)));
 
   /** Encola la revisión técnica de una pieza (una a la vez: el motor de video es uno solo). */
-  const analyze = (id: string, file: File, info: MediaInfo, force = false) => {
+  const analyze = (id: string, file: File, info: MediaInfo, force = false, skipOcr = false) => {
     if (info.kind === 'video' && isHeavyForDevice(file.size) && !force) {
       patch(id, { techPending: true });
       return;
@@ -101,7 +105,14 @@ export function NamingView() {
       try {
         const preset = autoPreset('', clients, { width: info.width, height: info.height, fps: info.fps });
         const res = await techQC(file, info.kind, preset, thresholds, (p, label) => patch(id, { analyzing: { p, label } }), info.probe);
-        patch(id, { tech: res.issues, analyzing: undefined });
+        patch(id, { tech: res.issues, analyzing: skipOcr ? undefined : { p: 0.97, label: 'Leyendo textos del arte…' } });
+        if (!skipOcr) {
+          try {
+            patch(id, { ocr: await readArtText(file, info.kind, info.durationSec), ocrError: undefined, analyzing: undefined });
+          } catch (err) {
+            patch(id, { ocrError: err instanceof Error ? err.message : String(err), analyzing: undefined });
+          }
+        }
       } catch (err) {
         patch(id, { analyzing: undefined, techError: err instanceof Error ? err.message : String(err) });
       }
@@ -136,6 +147,8 @@ export function NamingView() {
     if (!name || !r.info) return [];
     const info = r.fixed ? { ...r.info, fps: r.fixed.fps, width: r.fixed.width, height: r.fixed.height } : r.info;
     const res = checkDelivery(name, info, clients, tol).issues.filter((i) => i.title !== 'Nombre sugerido' && i.title !== 'Fecha de la pieza');
+    // Sin descripción el nombre queda incompleto: basta con un solo aviso.
+    if (!campaign.trim()) res.splice(0, res.length, ...res.filter((i) => i.title !== 'Nombre fuera de la nomenclatura'));
     if (!campaign.trim()) res.unshift({ id: `nc-${r.id}`, severity: 'critical', category: 'nomenclatura', title: 'Falta la descripción', detail: 'Escribe la descripción de la campaña o pieza.' });
     if (!r.screen.trim() && client && namedFormats(client.formats).length) {
       const cands = matchFormats(namedFormats(client.formats), r.info.width, r.info.height, tol).map((f) => f.name);
@@ -148,6 +161,7 @@ export function NamingView() {
       });
     }
     if (r.info.error) res.push({ id: `er-${r.id}`, severity: 'warning', category: 'tecnico', title: 'Lectura parcial', detail: r.info.error });
+    res.push(...brandIssues(r.id, r.ocr, client, clients));
     // Revisión técnica: solo lo que no es informativo.
     res.push(...(r.tech ?? []).filter((i) => i.severity !== 'info'));
     return res;
@@ -251,7 +265,7 @@ export function NamingView() {
       URL.revokeObjectURL(out.url);
       patch(r.id, { fixed: { blob: out.blob, fps: preset.fps, audio: withAudio && !!r.info.probe?.audio, width: preset.width, height: preset.height }, fixing: undefined });
       toast(`Video corregido: ${preset.width}×${preset.height} · ${preset.fps} fps · ${(preset.videoBitrateKbps / 1000).toFixed(1)} Mbps.`, 'ok');
-      analyze(r.id, new File([out.blob], name.replace(/\.[^.]+$/, '.mp4'), { type: 'video/mp4' }), { ...r.info, width: preset.width, height: preset.height, fps: preset.fps, probe: undefined }, true);
+      analyze(r.id, new File([out.blob], name.replace(/\.[^.]+$/, '.mp4'), { type: 'video/mp4' }), { ...r.info, width: preset.width, height: preset.height, fps: preset.fps, probe: undefined }, true, true);
     } catch (err) {
       patch(r.id, { fixing: undefined });
       toast(err instanceof Error ? err.message : String(err), 'error');
@@ -272,7 +286,7 @@ export function NamingView() {
               <input type="date" className="input" value={date} onChange={(e) => setDate(e.target.value)} />
             </Field>
             <Field label="Descripción de la campaña o pieza">
-              <input className="input uppercase" placeholder="20% CON ADDI SOLO HOY" value={campaign} onChange={(e) => setCampaign(e.target.value)} />
+              <input className="input uppercase" placeholder="EJ.: PROMO NAVIDAD" value={campaign} onChange={(e) => setCampaign(e.target.value)} />
             </Field>
             {client && (
               <div className="rounded-xl border border-white/5 bg-ink-950/40 p-3 text-[11px] text-slate-400">
@@ -451,6 +465,10 @@ export function NamingView() {
                         {r.tech.some((i) => i.severity !== 'info') ? 'Calidad revisada: hay observaciones (abajo).' : `✔ Calidad revisada${r.fixed ? ' (versión corregida)' : ''}: sin problemas técnicos.`}
                       </p>
                     )}
+                    {r.ocr !== undefined && !r.analyzing && brandCheck(r.ocr, client, clients).own && (
+                      <p className="mt-0.5 text-[10px] text-emerald-300">✔ Marca: en el arte se lee «{brandCheck(r.ocr, client, clients).own}».</p>
+                    )}
+                    {r.ocrError && !r.analyzing && <p className="mt-0.5 text-[10px] text-slate-500">No se pudo leer el texto del arte: {r.ocrError}</p>}
                     {r.out && (
                       <p className={`mt-2 rounded-lg border px-2 py-1 font-mono text-[11px] ${r.out.exact ? 'border-ok/30 bg-ok/10 text-emerald-300' : 'border-warn/30 bg-warn/10 text-amber-200'}`}>
                         {r.out.exact ? '✔' : '✘'} Descargada en {r.out.outW}×{r.out.outH} · {r.out.note}

@@ -40,6 +40,35 @@ export function parseFolder(folder: string | undefined): { dateCode: string; cli
   return m ? { dateCode: m[1], clientCode: m[2].toUpperCase(), campaign: m[3].trim() } : null;
 }
 
+/** Cliente que se reconoce en un nombre libre ("kfc promo.jpg", "Juan Valdez_navidad.mp4"). */
+export function guessClient(filename: string, clients: Client[]): Client | undefined {
+  const { base } = splitExt(filename.split('/').pop() ?? filename);
+  const parts = base.split('_').map((p) => p.trim()).filter((p) => p && !/^\d+$/.test(p));
+  for (const p of parts) {
+    const c = findClient(clients, p);
+    if (c) return c;
+  }
+  // Palabras sueltas: primero las frases más largas (JUAN VALDEZ antes que JUAN).
+  const words = base.split(/[\s_\-.]+/).filter((w) => w && !/^\d+$/.test(w));
+  for (let n = Math.min(4, words.length); n >= 1; n--)
+    for (let i = 0; i + n <= words.length; i++) {
+      const phrase = words.slice(i, i + n).join(' ');
+      if (phrase.length < 3) continue;
+      const c = findClient(clients, phrase);
+      if (c) return c;
+    }
+  return undefined;
+}
+
+/** Ejemplo de nombre correcto con el cliente de la pieza (si se reconoce) y su medida real. */
+function exampleName(filename: string, info: MediaInfo, clients: Client[], folderClient: string | undefined, today: Date): string {
+  const { ext } = splitExt(filename.split('/').pop() ?? filename);
+  const client = (folderClient ? findClient(clients, folderClient) : undefined) ?? guessClient(filename, clients);
+  const w = info.width || 1920;
+  const h = info.height || 1080;
+  return buildName({ date: today, clientCode: client?.code ?? 'CLIENTE', description: 'PROMO', marking: markingText(w, h, client?.useHHVV ?? true, 0), ext: ext || (info.kind === 'video' ? 'mp4' : 'jpg') });
+}
+
 export function checkDelivery(
   filename: string,
   info: MediaInfo,
@@ -60,7 +89,7 @@ export function checkDelivery(
         severity: 'critical',
         category: 'nomenclatura',
         title: 'Nombre fuera de la nomenclatura',
-        detail: 'Debe ser AAMMDD_CLIENTE_DESCRIPCIÓN_(ANCHOxALTO), por ejemplo 261218_BOSI_20% CON ADDI SOLO HOY_(1153x769).jpg. Para 1920×1080 se puede marcar (HH) y para 1080×1920 (VV).',
+        detail: `Debe ser AAMMDD_CLIENTE_DESCRIPCIÓN_(ANCHOxALTO), por ejemplo ${exampleName(filename, info, clients, folderInfo?.clientCode, today)}. Para 1920×1080 se puede marcar (HH) y para 1080×1920 (VV).`,
         fixable: true,
       }),
     );

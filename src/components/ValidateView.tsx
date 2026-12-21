@@ -2,11 +2,12 @@ import { useMemo, useRef, useState } from 'react';
 import JSZip from 'jszip';
 import { Archive, ClipboardCheck, Copy, Download, Loader2, Pencil, RotateCcw, Save, ScanSearch, ShieldCheck, Trash2, UserPlus, Wand2 } from 'lucide-react';
 import type { QCIssue, QCStatus } from '../types';
-import { checkDelivery, type DeliveryCheck } from '../core/deliveryRules';
+import { checkDelivery, guessClient, type DeliveryCheck } from '../core/deliveryRules';
 import { readMediaInfo, isImageName, isVideoName, type MediaInfo } from '../core/mediaInfo';
 import { convertVideo, stripAudio } from '../core/convert';
 import { autoPreset, recommendedKbps } from '../core/autoPreset';
 import { techQC } from '../core/techQC';
+import { brandCheck, brandIssues, readArtText } from '../core/brandCheck';
 import { isHeavyForDevice } from '../core/device';
 import { prepareOutput, validationText, type OutputResult, type ValidationEntry } from '../core/deliveryExport';
 import { buildZip } from '../core/imageBatch';
@@ -30,6 +31,9 @@ interface Row {
   tech?: QCIssue[];
   analyzing?: { p: number; label: string };
   techError?: string;
+  /** Texto leído del arte (OCR), para la alerta de marca. */
+  ocr?: string;
+  ocrError?: string;
   /** Video pesado en un celular: se analiza solo si se pide. */
   techPending?: boolean;
   fixing?: { p: number; label: string };
@@ -89,12 +93,14 @@ export function ValidateView() {
     return m;
   }, [rows, clients, tol]);
 
+  /** Cliente de la pieza: el del nombre o, si el nombre está mal, el que se reconozca en él. */
+  const clientOf = (r: Row) => checks.get(r.id)?.client ?? guessClient(curName(r), clients);
   /** Hallazgos del nombre + hallazgos técnicos del arte. */
-  const issuesOf = (r: Row): QCIssue[] => [...(checks.get(r.id)?.issues ?? []), ...(r.tech ?? [])];
+  const issuesOf = (r: Row): QCIssue[] => [...(checks.get(r.id)?.issues ?? []), ...brandIssues(r.id, r.ocr, clientOf(r), clients), ...(r.tech ?? [])];
   const statusOf = (r: Row): QCStatus => (r.loading || r.analyzing ? 'analyzing' : r.info ? statusFromIssues(issuesOf(r)) : 'error');
 
   /** Encola la revisión técnica de una pieza (una a la vez: el motor de video es uno solo). */
-  const analyze = (id: string, file: File, info: MediaInfo, force = false) => {
+  const analyze = (id: string, file: File, info: MediaInfo, force = false, skipOcr = false) => {
     if (info.kind === 'video' && isHeavyForDevice(file.size) && !force) {
       patch(id, { techPending: true });
       return;
@@ -104,7 +110,14 @@ export function ValidateView() {
       try {
         const preset = autoPreset('', clients, { width: info.width, height: info.height, fps: info.fps });
         const res = await techQC(file, info.kind, preset, thresholds, (p, label) => patch(id, { analyzing: { p, label } }), info.probe);
-        patch(id, { tech: res.issues, analyzing: undefined });
+        patch(id, { tech: res.issues, analyzing: skipOcr ? undefined : { p: 0.97, label: 'Leyendo textos del arte…' } });
+        if (!skipOcr) {
+          try {
+            patch(id, { ocr: await readArtText(file, info.kind, info.durationSec), ocrError: undefined, analyzing: undefined });
+          } catch (err) {
+            patch(id, { ocrError: err instanceof Error ? err.message : String(err), analyzing: undefined });
+          }
+        }
       } catch (err) {
         patch(id, { analyzing: undefined, techError: err instanceof Error ? err.message : String(err) });
       }
@@ -173,7 +186,7 @@ export function ValidateView() {
       patch(r.id, { fixed: { blob: out.blob, fps: preset.fps, audio: withAudio && !!r.info.probe?.audio, width: preset.width, height: preset.height }, fixing: undefined, out: undefined });
       toast(`Video corregido: ${preset.width}×${preset.height} · ${preset.fps} fps · ${(preset.videoBitrateKbps / 1000).toFixed(1)} Mbps.`, 'ok');
       const fixedFile = new File([out.blob], curName(r).replace(/\.[^.]+$/, '.mp4'), { type: 'video/mp4' });
-      analyze(r.id, fixedFile, { ...r.info, width: preset.width, height: preset.height, fps: preset.fps, probe: undefined }, true);
+      analyze(r.id, fixedFile, { ...r.info, width: preset.width, height: preset.height, fps: preset.fps, probe: undefined }, true, true);
     } catch (err) {
       patch(r.id, { fixing: undefined });
       toast(err instanceof Error ? err.message : String(err), 'error');
@@ -363,7 +376,7 @@ export function ValidateView() {
                 const status = statusOf(r);
                 const issues = issuesOf(r);
                 // Todo lo del nombre; de la revisión técnica solo lo que no es informativo.
-                const shown = [...(c?.issues ?? []), ...(r.tech ?? []).filter((i) => i.severity !== 'info')];
+                const shown = issuesOf(r).filter((i) => i.severity !== 'info' || (c?.issues ?? []).includes(i));
                 const needsFix = r.info?.kind === 'video' && !r.fixed && issues.some((i) => i.fixable && i.severity !== 'info');
                 return (
                   <div key={r.id} className="rounded-xl border border-white/[0.06] bg-ink-950/40 p-3">
@@ -469,6 +482,10 @@ export function ValidateView() {
                         {r.tech.some((i) => i.severity !== 'info') ? 'Calidad revisada: hay observaciones (abajo).' : `✔ Calidad revisada${r.fixed ? ' (versión corregida)' : ''}: sin problemas técnicos.`}
                       </p>
                     )}
+                    {r.ocr !== undefined && !r.analyzing && brandCheck(r.ocr, clientOf(r), clients).own && (
+                      <p className="mt-0.5 text-[10px] text-emerald-300">✔ Marca: en el arte se lee «{brandCheck(r.ocr, clientOf(r), clients).own}».</p>
+                    )}
+                    {r.ocrError && !r.analyzing && <p className="mt-0.5 text-[10px] text-slate-500">No se pudo leer el texto del arte: {r.ocrError}</p>}
                     {shown.length > 0 && (
                       <ul className="mt-2 space-y-0.5">
                         {shown.map((i) => (
@@ -492,7 +509,7 @@ export function ValidateView() {
           <Empty
             icon={<ShieldCheck className="h-10 w-10" />}
             title="Sin archivos"
-            text="Arrastra un ZIP como 261218_BOSI_20% CON ADDI SOLO HOY.zip o los archivos sueltos. En una sola pasada se revisa el nombre (fecha, cliente, marcación HH/VV) contra la medida real y los fps exigidos, y la calidad de cada arte: negros, congelados, códec, tasa de bits y exposición."
+            text="Arrastra un ZIP como AAMMDD_CLIENTE_DESCRIPCIÓN.zip o los archivos sueltos. En una sola pasada se revisa el nombre (fecha, cliente, marcación HH/VV) contra la medida real y los fps exigidos, y la calidad de cada arte: negros, congelados, códec, tasa de bits y exposición."
           />
         )}
       </Card>
