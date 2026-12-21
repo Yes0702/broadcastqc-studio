@@ -39,10 +39,19 @@ export function ClientPicker({ value, onChange }: { value?: string; onChange: (i
   const selected = clients.find((c) => c.id === value);
   const matches = useMemo(() => rankClients(clients, query), [clients, query]);
 
+  const inputRef = useRef<HTMLInputElement>(null);
   const pick = (c: Client) => {
     onChange(c.id);
     setQuery('');
     setOpen(false);
+    // Suelta el buscador: así lo que se escriba después (la descripción) nunca cae aquí.
+    inputRef.current?.blur();
+  };
+  const openSearch = (el: HTMLInputElement) => {
+    setOpen(true);
+    setQuery('');
+    setActive(0);
+    el.select();
   };
   const move = (d: number) => {
     const n = Math.max(0, Math.min(matches.length - 1, active + d));
@@ -70,21 +79,22 @@ export function ClientPicker({ value, onChange }: { value?: string; onChange: (i
         <div className="relative flex-1">
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
           <input
+            ref={inputRef}
             className="input !pl-9 !pr-8"
             role="combobox"
             aria-expanded={open}
             aria-label="Buscar cliente"
             placeholder={selected ? `${selected.code}${selected.name !== selected.code ? ` · ${selected.name}` : ''}` : `Busca el cliente (${clients.length})…`}
             value={open ? query : selected ? `${selected.code}${selected.name !== selected.code ? ` · ${selected.name}` : ''}${selected.requiredFps ? ` · ${selected.requiredFps} fps${selected.fpsOnlyTakeover ? ' takeover' : ''}` : ''}` : query}
-            onFocus={(e) => {
-              setOpen(true);
-              setQuery('');
-              setActive(0);
-              e.currentTarget.select();
+            onFocus={(e) => openSearch(e.currentTarget)}
+            onClick={(e) => {
+              if (!open) openSearch(e.currentTarget);
             }}
             onBlur={() => setTimeout(() => setOpen(false), 150)}
             onChange={(e) => {
-              setQuery(e.target.value);
+              // Si la lista estaba cerrada, lo escrito empieza una búsqueda nueva (no se pega al nombre del cliente elegido).
+              const v = e.target.value;
+              setQuery(open ? v : (e.nativeEvent as InputEvent).data ?? '');
               setOpen(true);
               setActive(0);
             }}
@@ -95,7 +105,8 @@ export function ClientPicker({ value, onChange }: { value?: string; onChange: (i
               } else if (e.key === 'ArrowUp') {
                 e.preventDefault();
                 move(-1);
-              } else if (e.key === 'Enter' && matches[active]) {
+              } else if (e.key === 'Enter' && query.trim() && matches[active]) {
+                // Solo con algo escrito: un Enter suelto no cambia el cliente.
                 e.preventDefault();
                 pick(matches[active]);
                 e.currentTarget.blur();
