@@ -168,7 +168,14 @@ export function checkDelivery(
     }
     if (client && !screen && !formats.some((f) => withinTolerance(mw, mh, f.width, f.height, tolerance)) && formats.length) {
       const known = [...new Set(formats.map((f) => `${f.width}×${f.height}`))].join(', ');
-      issues.push(issue({ severity: 'warning', category: 'nomenclatura', title: `Medida no registrada para ${client.code}`, detail: `${mw}×${mh} no está entre las medidas de ${client.code} (${known}). Si es una pantalla nueva, se agrega al aprender o en Clientes y pantallas.` }));
+      // ¿Otro cliente tiene esa medida? Suele ser que se eligió el cliente equivocado.
+      const owners = clients.filter((c) => c !== client && c.formats.some((f) => withinTolerance(mw, mh, f.width, f.height, tolerance)));
+      const isCommon = withinTolerance(mw, mh, 1920, 1080, tolerance) || withinTolerance(mw, mh, 1080, 1920, tolerance);
+      const hint =
+        owners.length && !isCommon
+          ? ` Esa medida está registrada en ${owners.slice(0, 3).map((c) => c.code).join(', ')}${owners.length > 3 ? ' y otros' : ''}: revisa que el cliente elegido sea el correcto.`
+          : ' Si es una pantalla nueva, se agrega al aprender o en Clientes y pantallas.';
+      issues.push(issue({ severity: 'warning', category: 'nomenclatura', title: `Medida no registrada para ${client.code}`, detail: `${mw}×${mh} no está entre las medidas de ${client.code} (${known}).${hint}` }));
     }
   }
 

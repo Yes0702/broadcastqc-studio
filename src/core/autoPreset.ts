@@ -7,9 +7,22 @@ import { BUILT_IN_PRESETS } from '../presets/presets';
 import { parseName, requiredFpsFor, type Client } from './naming';
 import { findClient } from './clients';
 
-/** Tasa de bits recomendada (kbps) para una pantalla de esa medida y fps en H.264. */
-export function recommendedKbps(w: number, h: number, fps: number): number {
-  return Math.round(Math.min(12000, Math.max(1500, (w * h * fps * 0.07) / 1000)));
+/** Tasa de bits total de los videos para pantallas (kbps): 6000, como pide el equipo de programación. */
+export const SCREEN_KBPS = 6000;
+
+/** Tasa de bits recomendada (kbps) para una pantalla: siempre 6000 kbps, sin importar la medida. */
+export function recommendedKbps(_w?: number, _h?: number, _fps?: number): number {
+  return SCREEN_KBPS;
+}
+
+/**
+ * Ajusta el objetivo de una corrección: 6000 kbps en total (si se conserva el audio, el video
+ * toma 6000 menos el audio) y nunca más que el archivo original, para no inflar el peso.
+ */
+export function fixBitrate(preset: Preset, sourceKbps: number | undefined, keepAudio: boolean): Preset {
+  const total = sourceKbps && sourceKbps > 0 ? Math.min(SCREEN_KBPS, Math.round(sourceKbps)) : SCREEN_KBPS;
+  const video = Math.max(500, total - (keepAudio ? preset.audioBitrateKbps : 0));
+  return { ...preset, videoBitrateKbps: video, maxrateKbps: video };
 }
 
 function screenPreset(id: string, name: string, w: number, h: number, fps: number, extra: Partial<Preset> = {}): Preset {
@@ -25,6 +38,7 @@ function screenPreset(id: string, name: string, w: number, h: number, fps: numbe
     fps,
     rateControl: 'vbr',
     videoBitrateKbps: recommendedKbps(w, h, fps),
+    maxrateKbps: recommendedKbps(w, h, fps),
     audioRequired: false,
     allowStaticFrames: true,
     allowedDurations: [],

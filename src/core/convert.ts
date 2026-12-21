@@ -3,6 +3,12 @@ import { engine } from './ffmpegEngine';
 import { safeBaseName } from './format';
 import { parseProbe } from './probe';
 
+/** 29.97 → 30000/1001 (y 23.976, 59.94): la cadencia exacta de video, no 2997/100. */
+function ntsc(fps: number): string {
+  for (const base of [24, 30, 60]) if (Math.abs(fps - (base * 1000) / 1001) < 0.01) return `${base * 1000}/1001`;
+  return String(fps);
+}
+
 export type EncodeSpeed = 'ultrafast' | 'veryfast' | 'medium';
 
 export interface ConvertJob {
@@ -66,7 +72,7 @@ export function buildConvertArgs(inputPath: string, outputPath: string, job: Con
   if (options.flipH) chain.push('hflip');
   if (options.flipV) chain.push('vflip');
   // 3) Frame rate constante
-  chain.push(`fps=${fps}`);
+  chain.push(`fps=${ntsc(fps)}`);
 
   const pre0 = chain.length ? `[0:v:0]${chain.join(',')}[v0]` : `[0:v:0]null[v0]`;
   const graph = [pre0, fitFilter(p, 'v0', 'v1'), `[v1]format=yuv420p[vout]`];
@@ -125,7 +131,9 @@ export function buildConvertArgs(inputPath: string, outputPath: string, job: Con
     if (p.rateControl === 'cbr') {
       args.push('-b:v', `${kb}k`, '-minrate', `${kb}k`, '-maxrate', `${kb}k`, '-bufsize', `${kb}k`, '-x264-params', 'nal-hrd=cbr:force-cfr=1');
     } else {
-      args.push('-b:v', `${kb}k`, '-maxrate', `${Math.round(kb * 1.5)}k`, '-bufsize', `${kb * 2}k`);
+      // Con tope (pantallas): búfer igual al tope para que el promedio no lo pase.
+      if (p.maxrateKbps) args.push('-b:v', `${Math.round(p.maxrateKbps * 0.98)}k`, '-maxrate', `${p.maxrateKbps}k`, '-bufsize', `${p.maxrateKbps}k`);
+      else args.push('-b:v', `${kb}k`, '-maxrate', `${Math.round(kb * 1.5)}k`, '-bufsize', `${kb * 2}k`);
     }
   } else if (p.videoCodec === 'h265') {
     args.push('-c:v', 'libx265', '-preset', job.speed, '-pix_fmt', 'yuv420p', '-tag:v', 'hvc1');
@@ -135,7 +143,7 @@ export function buildConvertArgs(inputPath: string, outputPath: string, job: Con
     args.push('-c:v', 'libvpx', '-b:v', `${kb}k`, '-deadline', 'realtime', '-cpu-used', job.speed === 'medium' ? '4' : '8', '-pix_fmt', 'yuv420p', '-g', String(gop));
     if (p.rateControl === 'cbr') args.push('-minrate', `${kb}k`, '-maxrate', `${kb}k`);
   }
-  args.push('-fps_mode', 'cfr', '-r', String(fps));
+  args.push('-fps_mode', 'cfr', '-r', ntsc(fps));
 
   if (wantAudio) {
     // libvorbis: libopus provoca un fallo de memoria en el núcleo WASM al pasar de mono a estéreo.

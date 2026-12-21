@@ -25,6 +25,8 @@ export interface Preset {
   container: Container;
   rateControl: RateControl;
   videoBitrateKbps: number;
+  /** Tope de la tasa de bits (kbps): el video nunca la supera. */
+  maxrateKbps?: number;
   h264Profile: 'baseline' | 'main' | 'high';
   audioBitrateKbps: number;
   audioSampleRate: number;

@@ -5,7 +5,7 @@ import type { QCIssue, QCStatus } from '../types';
 import { checkDelivery, guessClient, type DeliveryCheck } from '../core/deliveryRules';
 import { readMediaInfo, isImageName, isVideoName, type MediaInfo } from '../core/mediaInfo';
 import { convertVideo, stripAudio } from '../core/convert';
-import { autoPreset, recommendedKbps } from '../core/autoPreset';
+import { autoPreset, fixBitrate } from '../core/autoPreset';
 import { techQC } from '../core/techQC';
 import { brandCheck, brandIssues, readArtText } from '../core/brandCheck';
 import { isHeavyForDevice } from '../core/device';
@@ -96,7 +96,7 @@ export function ValidateView() {
   /** Cliente de la pieza: el del nombre o, si el nombre está mal, el que se reconozca en él. */
   const clientOf = (r: Row) => checks.get(r.id)?.client ?? guessClient(curName(r), clients);
   /** Hallazgos del nombre + hallazgos técnicos del arte. */
-  const issuesOf = (r: Row): QCIssue[] => [...(checks.get(r.id)?.issues ?? []), ...brandIssues(r.id, r.ocr, clientOf(r), clients), ...(r.tech ?? [])];
+  const issuesOf = (r: Row): QCIssue[] => [...(checks.get(r.id)?.issues ?? []), ...brandIssues(r.id, r.ocr, clientOf(r), clients), ...(r.tech ?? []).filter((i) => withAudio || i.category !== 'audio')];
   const statusOf = (r: Row): QCStatus => (r.loading || r.analyzing ? 'analyzing' : r.info ? statusFromIssues(issuesOf(r)) : 'error');
 
   /** Encola la revisión técnica de una pieza (una a la vez: el motor de video es uno solo). */
@@ -170,12 +170,10 @@ export function ValidateView() {
   const fixVideo = async (r: Row) => {
     if (!r.info || r.info.kind !== 'video') return;
     const c = checks.get(r.id);
-    const preset = autoPreset(curName(r), clients, { width: r.info.width, height: r.info.height, fps: r.info.fps });
+    let preset = autoPreset(curName(r), clients, { width: r.info.width, height: r.info.height, fps: r.info.fps });
     const req = requiredFpsFor(c?.client, curName(r));
-    if (req) {
-      preset.fps = req;
-      preset.videoBitrateKbps = recommendedKbps(preset.width, preset.height, req);
-    }
+    if (req) preset.fps = req;
+    preset = fixBitrate(preset, r.info.probe?.totalBitrateKbps, withAudio && !!r.info.probe?.audio);
     patch(r.id, { fixing: { p: 0, label: 'Preparando…' } });
     try {
       const out = await convertVideo(
@@ -184,7 +182,7 @@ export function ValidateView() {
       );
       URL.revokeObjectURL(out.url);
       patch(r.id, { fixed: { blob: out.blob, fps: preset.fps, audio: withAudio && !!r.info.probe?.audio, width: preset.width, height: preset.height }, fixing: undefined, out: undefined });
-      toast(`Video corregido: ${preset.width}×${preset.height} · ${preset.fps} fps · ${(preset.videoBitrateKbps / 1000).toFixed(1)} Mbps.`, 'ok');
+      toast(`Video corregido: ${preset.width}×${preset.height} · ${preset.fps} fps · ${preset.videoBitrateKbps} kbps.`, 'ok');
       const fixedFile = new File([out.blob], curName(r).replace(/\.[^.]+$/, '.mp4'), { type: 'video/mp4' });
       analyze(r.id, fixedFile, { ...r.info, width: preset.width, height: preset.height, fps: preset.fps, probe: undefined }, true, true);
     } catch (err) {

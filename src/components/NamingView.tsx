@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Archive, Copy, FileSignature, Loader2, Trash2, Wand2, Lightbulb, Download, ScanSearch } from 'lucide-react';
 import type { QCIssue } from '../types';
-import { autoPreset, deliveryPreset } from '../core/autoPreset';
+import { autoPreset, deliveryPreset, fixBitrate } from '../core/autoPreset';
 import { techQC } from '../core/techQC';
 import { brandCheck, brandIssues, readArtText } from '../core/brandCheck';
 import { isHeavyForDevice } from '../core/device';
@@ -163,7 +163,8 @@ export function NamingView() {
     if (r.info.error) res.push({ id: `er-${r.id}`, severity: 'warning', category: 'tecnico', title: 'Lectura parcial', detail: r.info.error });
     res.push(...brandIssues(r.id, r.ocr, client, clients));
     // Revisión técnica: solo lo que no es informativo.
-    res.push(...(r.tech ?? []).filter((i) => i.severity !== 'info'));
+    // Sin audio en la descarga, los avisos de audio no aplican.
+    res.push(...(r.tech ?? []).filter((i) => i.severity !== 'info' && (withAudio || i.category !== 'audio')));
     return res;
   };
 
@@ -255,7 +256,7 @@ export function NamingView() {
     if (!client || !r.info || r.info.kind !== 'video' || !r.markW || !r.markH) return;
     const name = finalName(r) ?? r.file.name;
     const fps = requiredFpsFor(client, name);
-    const preset = deliveryPreset({ ...client, requiredFps: fps }, r.markW, r.markH, r.info.fps);
+    const preset = fixBitrate(deliveryPreset({ ...client, requiredFps: fps }, r.markW, r.markH, r.info.fps), r.info.probe?.totalBitrateKbps, withAudio && !!r.info.probe?.audio);
     patch(r.id, { fixing: { p: 0, label: 'Preparando…' } });
     try {
       const out = await convertVideo(
@@ -264,7 +265,7 @@ export function NamingView() {
       );
       URL.revokeObjectURL(out.url);
       patch(r.id, { fixed: { blob: out.blob, fps: preset.fps, audio: withAudio && !!r.info.probe?.audio, width: preset.width, height: preset.height }, fixing: undefined });
-      toast(`Video corregido: ${preset.width}×${preset.height} · ${preset.fps} fps · ${(preset.videoBitrateKbps / 1000).toFixed(1)} Mbps.`, 'ok');
+      toast(`Video corregido: ${preset.width}×${preset.height} · ${preset.fps} fps · ${preset.videoBitrateKbps} kbps.`, 'ok');
       analyze(r.id, new File([out.blob], name.replace(/\.[^.]+$/, '.mp4'), { type: 'video/mp4' }), { ...r.info, width: preset.width, height: preset.height, fps: preset.fps, probe: undefined }, true, true);
     } catch (err) {
       patch(r.id, { fixing: undefined });
