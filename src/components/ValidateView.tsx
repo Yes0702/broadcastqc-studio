@@ -76,6 +76,7 @@ export function ValidateView() {
   const [withAudio, setWithAudio] = useState(false);
   /** Fotogramas con que salen los videos corregidos (29.97 por defecto). */
   const [fpsChoice, setFpsChoice] = useState('29.97');
+  const [fixingAll, setFixingAll] = useState(false);
   const thresholds = useStore((s) => s.thresholds);
   const queue = useRef<Promise<unknown>>(Promise.resolve());
 
@@ -255,6 +256,17 @@ export function ValidateView() {
     }
   };
 
+  /** Videos con algo que "Corregir video" arregla. */
+  const toFix = rows.filter((r) => r.info?.kind === 'video' && !r.fixed && !r.fixing && issuesOf(r).some((i) => i.fixable && i.severity !== 'info'));
+  const fixAll = async () => {
+    setFixingAll(true);
+    try {
+      for (const r of toFix) await fixVideo(r);
+    } finally {
+      setFixingAll(false);
+    }
+  };
+
   const downloadZip = async () => {
     if (!rows.length) return;
     setZipPct(0);
@@ -362,6 +374,11 @@ export function ValidateView() {
             >
               <Copy className="h-3.5 w-3.5" /> Informe
             </button>
+            {(toFix.length > 0 || fixingAll) && (
+              <button type="button" className="btn-ghost !py-1.5 text-xs" disabled={fixingAll || rows.some((r) => r.analyzing || r.fixing)} onClick={() => void fixAll()} title="Corrige uno por uno todos los videos con observaciones">
+                {fixingAll ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Wand2 className="h-3.5 w-3.5" />} {fixingAll ? 'Corrigiendo…' : `Corregir todo (${toFix.length})`}
+              </button>
+            )}
             <button type="button" className="btn-primary !py-1.5 text-xs" disabled={!rows.length || zipPct !== null} onClick={() => void downloadZip()}>
               <Archive className="h-3.5 w-3.5" /> ZIP corregido
             </button>

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Archive, Copy, FileSignature, Loader2, Trash2, Wand2, Lightbulb, Download, ScanSearch } from 'lucide-react';
+import { Archive, ChevronDown, ChevronUp, Copy, FileSignature, Loader2, Trash2, Wand2, Lightbulb, Download, ScanSearch } from 'lucide-react';
 import type { QCIssue } from '../types';
 import { autoPreset, deliveryPreset, fixBitrate } from '../core/autoPreset';
 import { techQC } from '../core/techQC';
@@ -73,6 +73,9 @@ export function NamingView() {
   const [withAudio, setWithAudio] = useState(false);
   /** Fotogramas con que salen los videos corregidos (29.97 por defecto). */
   const [fpsChoice, setFpsChoice] = useState('29.97');
+  /** Alerta de otro cliente oculta (se vuelve a mostrar al cambiar de cliente). */
+  const [brandHidden, setBrandHidden] = useState(false);
+  const [fixingAll, setFixingAll] = useState(false);
   const thresholds = useStore((s) => s.thresholds);
   const queue = useRef<Promise<unknown>>(Promise.resolve());
 
@@ -82,6 +85,8 @@ export function NamingView() {
     const [y, m, d] = date.split('-').map(Number);
     return y ? new Date(y, m - 1, d) : new Date();
   }, [date]);
+
+  useEffect(() => setBrandHidden(false), [clientId]);
 
   // Re-sugerir pantallas cuando cambia el cliente.
   useEffect(() => {
@@ -170,7 +175,7 @@ export function NamingView() {
       });
     }
     if (r.info.error) res.push({ id: `er-${r.id}`, severity: 'warning', category: 'tecnico', title: 'Lectura parcial', detail: r.info.error });
-    res.push(...deliveryBrandIssues(r.id, suspects, client));
+    if (!brandHidden) res.push(...deliveryBrandIssues(r.id, suspects, client));
     // Revisión técnica: solo lo que no es informativo.
     // Sin audio en la descarga, los avisos de audio no aplican.
     res.push(...(r.tech ?? []).filter((i) => i.severity !== 'info' && (withAudio || i.category !== 'audio')));
@@ -282,6 +287,20 @@ export function NamingView() {
     }
   };
 
+  /** El video tiene algo que "Corregir video" arregla (fps, tasa de bits, medida…). */
+  const needsFixRow = (r: Row) => r.info?.kind === 'video' && !r.fixed && !r.fixing && !!finalName(r) && rowIssues(r).some((i) => i.fixable && i.severity !== 'info');
+  const toFix = rows.filter(needsFixRow);
+
+  /** Corrige uno por uno todos los videos que lo necesitan. */
+  const fixAll = async () => {
+    setFixingAll(true);
+    try {
+      for (const r of toFix) await fixVideo(r);
+    } finally {
+      setFixingAll(false);
+    }
+  };
+
   const screensForSelect = namedFormats(client?.formats ?? []);
 
   return (
@@ -355,6 +374,11 @@ export function NamingView() {
               >
                 <Copy className="h-3.5 w-3.5" /> Copiar nombres
               </button>
+              {(toFix.length > 0 || fixingAll) && (
+                <button type="button" className="btn-ghost !py-1.5 text-xs" disabled={fixingAll || rows.some((r) => r.analyzing || r.fixing)} onClick={() => void fixAll()} title="Corrige uno por uno todos los videos con observaciones">
+                  {fixingAll ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Wand2 className="h-3.5 w-3.5" />} {fixingAll ? 'Corrigiendo…' : `Corregir todo (${toFix.length})`}
+                </button>
+              )}
               <button type="button" className="btn-primary !py-1.5 text-xs" disabled={!ready.length || zipPct !== null || rows.some((r) => r.analyzing || r.fixing)} onClick={() => void downloadZip()} title="Descarga todas las piezas renombradas, revisadas y corregidas">
                 <Archive className="h-3.5 w-3.5" /> Descargar ZIP
               </button>
@@ -362,9 +386,20 @@ export function NamingView() {
           }
         >
           {zipPct !== null && <ProgressBar value={zipPct / 100} label={`Empaquetando… ${zipPct.toFixed(0)}%`} />}
-          {client && suspects.length > 0 && (
+          {client && suspects.length > 0 && brandHidden && (
+            <button type="button" className="mb-3 flex w-full items-center justify-between rounded-xl border border-amber-400/30 bg-amber-400/5 px-3 py-2 text-left text-xs text-amber-200" onClick={() => setBrandHidden(false)}>
+              <span>⚠ Alerta de otro cliente oculta ({suspects.map((s) => s.client.code).slice(0, 3).join(', ')})</span>
+              <span className="flex items-center gap-1">Mostrar <ChevronDown className="h-4 w-4" /></span>
+            </button>
+          )}
+          {client && suspects.length > 0 && !brandHidden && (
             <div className="mb-3 rounded-xl border border-amber-400/40 bg-amber-400/10 p-3 text-sm text-amber-100" role="alert">
-              <p className="font-semibold">⚠ ¿Estas piezas son de otro cliente?</p>
+              <div className="flex items-start justify-between gap-2">
+                <p className="font-semibold">⚠ ¿Estas piezas son de otro cliente?</p>
+                <button type="button" className="btn-ghost !px-2 !py-1 text-xs" onClick={() => setBrandHidden(true)} title="Ocultar la alerta en esta entrega" aria-label="Ocultar alerta">
+                  Ocultar <ChevronUp className="h-4 w-4" />
+                </button>
+              </div>
               <p className="mt-1 text-xs leading-relaxed">
                 Elegiste <b>{client.code}</b>, pero la entrega apunta a {suspects.slice(0, 3).map(suspectText).join('; ')}.
               </p>
@@ -375,7 +410,7 @@ export function NamingView() {
                   </button>
                 ))}
               </div>
-              <p className="mt-1 text-[10px] text-amber-200/70">Solo es una alerta: si el cliente es el correcto, puedes descargar igual.</p>
+              <p className="mt-1 text-[10px] text-amber-200/70">Solo es una alerta: si el cliente es el correcto, ocúltala y descarga igual.</p>
             </div>
           )}
           {rows.length > 0 && (
