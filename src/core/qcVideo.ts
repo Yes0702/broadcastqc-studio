@@ -65,11 +65,13 @@ export async function runFullVideoQC(
       const th = long ? 18 : 36;
       const step = dur > 0 ? dur / SAMPLE_COUNT : 1;
       const offset = step / 2;
-      const pixTh = thresholds.blackPixelThreshold.toFixed(2);
+      // Negro "sucio" (con ruido o rayitas tenues de la exportación) también es negro en pantalla:
+      // un píxel cuenta como negro hasta ~20 % de brillo y basta con el 95 % del cuadro.
+      const pixTh = Math.max(0.15, thresholds.blackPixelThreshold).toFixed(2);
 
       const graph: string[] = [
         `[0:v:0]split=3[q][t][s]`,
-        `[q]scale=640:-2,blackdetect=d=${thresholds.blackMinSec}:pix_th=${pixTh},freezedetect=n=${thresholds.freezeNoiseDb}dB:d=${thresholds.freezeMinSec},vfrdet[qo]`,
+        `[q]scale=640:-2,blackdetect=d=${thresholds.blackMinSec}:pix_th=${pixTh}:pic_th=0.95,freezedetect=n=${thresholds.freezeNoiseDb}dB:d=${thresholds.freezeMinSec},vfrdet[qo]`,
         `[t]scale=${tw}:${th}:flags=area,format=gray[to]`,
         `[s]select='gte(t\\,${offset.toFixed(3)})*(isnan(prev_selected_t)+gte(t-prev_selected_t\\,${(step * 0.98).toFixed(3)}))',scale=480:-2[so]`,
       ];
