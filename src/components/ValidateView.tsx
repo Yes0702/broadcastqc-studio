@@ -5,13 +5,13 @@ import type { QCIssue, QCStatus } from '../types';
 import { checkDelivery, type DeliveryCheck } from '../core/deliveryRules';
 import { readMediaInfo, isImageName, isVideoName, type MediaInfo } from '../core/mediaInfo';
 import { convertVideo, stripAudio } from '../core/convert';
-import { autoPreset } from '../core/autoPreset';
+import { autoPreset, recommendedKbps } from '../core/autoPreset';
 import { techQC } from '../core/techQC';
 import { isHeavyForDevice } from '../core/device';
 import { prepareOutput, validationText, type OutputResult, type ValidationEntry } from '../core/deliveryExport';
 import { buildZip } from '../core/imageBatch';
 import { statusFromIssues } from '../core/qcRules';
-import { formatDateEs } from '../core/naming';
+import { formatDateEs, requiredFpsFor } from '../core/naming';
 import { newClient } from '../core/clients';
 import { downloadBlob, formatBytes, uid } from '../core/format';
 import { STATUS_LABEL } from '../core/report';
@@ -158,7 +158,11 @@ export function ValidateView() {
     if (!r.info || r.info.kind !== 'video') return;
     const c = checks.get(r.id);
     const preset = autoPreset(curName(r), clients, { width: r.info.width, height: r.info.height, fps: r.info.fps });
-    if (c?.client?.requiredFps) preset.fps = c.client.requiredFps;
+    const req = requiredFpsFor(c?.client, curName(r));
+    if (req) {
+      preset.fps = req;
+      preset.videoBitrateKbps = recommendedKbps(preset.width, preset.height, req);
+    }
     patch(r.id, { fixing: { p: 0, label: 'Preparando…' } });
     try {
       const out = await convertVideo(

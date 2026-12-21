@@ -1,11 +1,10 @@
 import type { ReactNode } from 'react';
-import { Building2, FileCheck2, Images, ScanSearch, Tags, Wand2 } from 'lucide-react';
+import { Building2, FileCheck2, Images, Tags, Wand2 } from 'lucide-react';
 import { ROLE_TABS, setTab, useStore, type Tab } from './store';
 import { NamingView } from './components/NamingView';
 import { ValidateView } from './components/ValidateView';
 import { ClientsView } from './components/ClientsView';
 import { Header } from './components/Header';
-import { QCView } from './components/QCView';
 import { ConvertView } from './components/ConvertView';
 import { ImageBatchView } from './components/ImageBatchView';
 import { Toasts } from './components/Toasts';
@@ -13,7 +12,6 @@ import { Toasts } from './components/Toasts';
 const TABS: { id: Tab; label: string; short: string; icon: ReactNode }[] = [
   { id: 'naming', label: 'Preparar y nombrar', short: 'Nombrar', icon: <Tags className="h-5 w-5" /> },
   { id: 'validate', label: 'Validar entregas', short: 'Validar', icon: <FileCheck2 className="h-5 w-5" /> },
-  { id: 'qc', label: 'Control de calidad', short: 'Calidad', icon: <ScanSearch className="h-5 w-5" /> },
   { id: 'convert', label: 'Convertir video', short: 'Convertir', icon: <Wand2 className="h-5 w-5" /> },
   { id: 'images', label: 'Imágenes en lote', short: 'Imágenes', icon: <Images className="h-5 w-5" /> },
   { id: 'clients', label: 'Clientes y pantallas', short: 'Clientes', icon: <Building2 className="h-5 w-5" /> },
@@ -21,7 +19,6 @@ const TABS: { id: Tab; label: string; short: string; icon: ReactNode }[] = [
 
 export default function App() {
   const tab = useStore((s) => s.tab);
-  const pendingVideos = useStore((s) => s.items.length);
   const role = useStore((s) => s.role);
   const tabs = ROLE_TABS[role].map((id) => TABS.find((t) => t.id === id)!);
 
@@ -41,7 +38,7 @@ export default function App() {
             >
               {t.icon}
               {t.label}
-              {t.id === 'qc' && pendingVideos > 0 && <span className="chip !py-0 !text-[10px]">{pendingVideos}</span>}
+              
               {tab === t.id && <span className="absolute inset-x-3 -bottom-px h-0.5 rounded-full bg-accent shadow-[0_0_10px_#06B6D4]" />}
             </button>
           ))}
@@ -59,9 +56,6 @@ export default function App() {
         </div>
         <div hidden={tab !== 'clients'}>
           <ClientsView />
-        </div>
-        <div hidden={tab !== 'qc'}>
-          <QCView />
         </div>
         <div hidden={tab !== 'convert'}>
           <ConvertView />

@@ -75,7 +75,7 @@ export function ClientPicker({ value, onChange }: { value?: string; onChange: (i
             aria-expanded={open}
             aria-label="Buscar cliente"
             placeholder={selected ? `${selected.code}${selected.name !== selected.code ? ` · ${selected.name}` : ''}` : `Busca el cliente (${clients.length})…`}
-            value={open ? query : selected ? `${selected.code}${selected.name !== selected.code ? ` · ${selected.name}` : ''}${selected.requiredFps ? ` · ${selected.requiredFps} fps` : ''}` : query}
+            value={open ? query : selected ? `${selected.code}${selected.name !== selected.code ? ` · ${selected.name}` : ''}${selected.requiredFps ? ` · ${selected.requiredFps} fps${selected.fpsOnlyTakeover ? ' takeover' : ''}` : ''}` : query}
             onFocus={(e) => {
               setOpen(true);
               setQuery('');
@@ -122,7 +122,7 @@ export function ClientPicker({ value, onChange }: { value?: string; onChange: (i
                   >
                     <span className="font-mono">{c.code}</span>
                     {c.name !== c.code && <span className="truncate text-[11px] text-slate-500">{c.name}</span>}
-                    {c.requiredFps && <span className="ml-auto text-[10px] text-amber-300">{c.requiredFps} fps</span>}
+                    {c.requiredFps && <span className="ml-auto text-[10px] text-amber-300">{c.requiredFps} fps{c.fpsOnlyTakeover ? ' takeover' : ''}</span>}
                   </button>
                 ))
               ) : (

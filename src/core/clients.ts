@@ -41,11 +41,12 @@ export const SEED_CLIENTS: Client[] = [
     name: 'KFC',
     code: 'KFC',
     requiredFps: 15,
+    fpsOnlyTakeover: true,
     durations: [],
     useHHVV: true,
     formats: [],
     campaigns: [],
-    notes: 'Takeovers en distintas dimensiones. Los videos deben ir a 15 fps: con más cuadros el player pierde rendimiento.',
+    notes: 'Menús con pantallas HH y VV (videos o estáticos) y LED/videowall hasta 4K, en Colombia y Ecuador. Los takeovers (el arte que cubre todas las pantallas del menú: 2X1 a 8X1, horizontal o vertical) van a 15 fps.',
     uses: 0,
     updatedAt: now(),
   },
@@ -179,7 +180,7 @@ function toMeasuresOnly(c: Partial<Client> | undefined): boolean {
   return true;
 }
 
-const FIX_VERSION = 4;
+const FIX_VERSION = 5;
 
 /** Correcciones puntuales de datos de ejemplo ya guardados (solo si siguen con el valor viejo). */
 function applyFixes(list: Partial<Client>[]): boolean {
@@ -218,6 +219,15 @@ function applyFixes(list: Partial<Client>[]): boolean {
       changed = true;
     }
   }
+  // 5: KFC exige 15 fps solo en takeovers (2X1 … 8X1), no en los menús ni en las LED.
+  const kfc = byCode('KFC');
+  if (done < 5 && kfc && kfc.fpsOnlyTakeover === undefined) {
+    kfc.fpsOnlyTakeover = true;
+    if (!kfc.notes || kfc.notes.startsWith('Takeovers en distintas dimensiones')) {
+      kfc.notes = 'Menús con pantallas HH y VV (videos o estáticos) y LED/videowall hasta 4K, en Colombia y Ecuador. Los takeovers (el arte que cubre todas las pantallas del menú: 2X1 a 8X1, horizontal o vertical) van a 15 fps.';
+    }
+    changed = true;
+  }
   localStorage.setItem(FIX_KEY, String(FIX_VERSION));
   return changed;
 }
@@ -244,6 +254,7 @@ export function loadClients(): Client[] {
       name: c.name ?? c.code ?? 'Cliente',
       code: c.code ?? 'CLIENTE',
       requiredFps: c.requiredFps,
+      fpsOnlyTakeover: c.fpsOnlyTakeover,
       durations: c.durations ?? [],
       useHHVV: c.useHHVV ?? true,
       formats: c.formats ?? [],

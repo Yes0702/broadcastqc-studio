@@ -4,7 +4,7 @@
  */
 import type { Preset } from '../types';
 import { BUILT_IN_PRESETS } from '../presets/presets';
-import { parseName, type Client } from './naming';
+import { parseName, requiredFpsFor, type Client } from './naming';
 import { findClient } from './clients';
 
 /** Tasa de bits recomendada (kbps) para una pantalla de esa medida y fps en H.264. */
@@ -46,7 +46,7 @@ export function deliveryPreset(client: Client, w: number, h: number, fps: number
 export function autoPreset(fileName: string, clients: Client[], own: { width?: number; height?: number; fps?: number }): Preset {
   const parsed = parseName(fileName);
   const client = parsed ? findClient(clients, parsed.clientCode) : undefined;
-  if (parsed && client) return deliveryPreset(client, parsed.marked.width, parsed.marked.height, own.fps);
+  if (parsed && client) return deliveryPreset({ ...client, requiredFps: requiredFpsFor(client, fileName) }, parsed.marked.width, parsed.marked.height, own.fps);
   if (parsed) return screenPreset(`marcada-${parsed.marked.width}x${parsed.marked.height}`, `Medida marcada ${parsed.marked.width}×${parsed.marked.height}`, parsed.marked.width, parsed.marked.height, own.fps && own.fps > 0 ? Math.round(own.fps * 100) / 100 : 30);
   const w = own.width || 1920;
   const h = own.height || 1080;

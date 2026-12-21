@@ -21,6 +21,8 @@ export interface Client {
   code: string;
   /** Cuadros por segundo obligatorios para videos (p. ej. 15 para takeovers de KFC). */
   requiredFps?: number;
+  /** Los fps obligatorios aplican solo a takeovers (arte que cubre todas las pantallas del menú: 2X1 … 8X1). */
+  fpsOnlyTakeover?: boolean;
   /** Duraciones permitidas en segundos (vacío = cualquiera). */
   durations: number[];
   /** Usar (HH)/(VV) en lugar de 1920x1080 / 1080x1920. */
@@ -67,6 +69,18 @@ export function cleanCode(s: string): string {
 }
 
 /** Comparación sin tildes, mayúsculas ni espacios repetidos. */
+/** Takeover: "TAKEOVER" o "NX1" (2X1 … 9X1, también 5*1) en el nombre. */
+export function isTakeoverName(name: string): boolean {
+  return /TAKE\s*-?\s*OVER|(^|[^0-9])[2-9]\s*[X*×]\s*1(?![0-9])/i.test(name);
+}
+
+/** Fps que exige el cliente para esta pieza (KFC: solo takeovers). */
+export function requiredFpsFor(client: Pick<Client, 'requiredFps' | 'fpsOnlyTakeover'> | undefined, name: string): number | undefined {
+  if (!client?.requiredFps) return undefined;
+  if (client.fpsOnlyTakeover && !isTakeoverName(name)) return undefined;
+  return client.requiredFps;
+}
+
 export function norm(s: string): string {
   return s
     .normalize('NFD')

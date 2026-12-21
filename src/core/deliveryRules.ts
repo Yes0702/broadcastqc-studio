@@ -9,6 +9,7 @@ import {
   markingText,
   parseDateCode,
   parseName,
+  requiredFpsFor,
   splitExt,
   splitScreen,
   withinTolerance,
@@ -144,16 +145,17 @@ export function checkDelivery(
 
   // ---------- Reglas del cliente para video ----------
   if (client && info.kind === 'video') {
-    if (client.requiredFps) {
+    const reqFps = requiredFpsFor(client, filename);
+    if (reqFps) {
       if (info.fps === undefined) {
-        issues.push(issue({ severity: 'warning', category: 'tecnico', title: 'No se pudieron verificar los fps', detail: `${client.code} exige ${client.requiredFps} fps.` }));
-      } else if (Math.abs(info.fps - client.requiredFps) > 0.5) {
+        issues.push(issue({ severity: 'warning', category: 'tecnico', title: 'No se pudieron verificar los fps', detail: `${client.code} exige ${reqFps} fps.` }));
+      } else if (Math.abs(info.fps - reqFps) > 0.5) {
         issues.push(
           issue({
             severity: 'critical',
             category: 'tecnico',
-            title: `Debe ir a ${client.requiredFps} fps`,
-            detail: `El video tiene ${info.fps} fps y ${client.code} exige ${client.requiredFps} fps${info.fps > client.requiredFps ? ': más cuadros bajan el rendimiento del player' : ''}.`,
+            title: `Debe ir a ${reqFps} fps`,
+            detail: `El video tiene ${info.fps} fps y ${client.code} exige ${reqFps} fps${client.fpsOnlyTakeover ? ' en takeovers' : ''}${info.fps > reqFps ? ': más cuadros bajan el rendimiento del player' : ''}.`,
             fixable: true,
           }),
         );

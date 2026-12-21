@@ -159,7 +159,7 @@ export function ClientsView() {
                   >
                     <p className="flex items-center gap-2 text-sm font-semibold text-slate-100">
                       {c.code}
-                      {c.requiredFps && <span className="chip !text-[9px] text-amber-300">{c.requiredFps} fps</span>}
+                      {c.requiredFps && <span className="chip !text-[9px] text-amber-300">{c.requiredFps} fps{c.fpsOnlyTakeover ? ' takeover' : ''}</span>}
                     </p>
                     <p className="text-[10px] text-slate-400">
                       {c.name !== c.code ? `${c.name} · ` : ''}
@@ -285,6 +285,11 @@ export function ClientsView() {
                       </option>
                     ))}
                   </select>
+                  {sel.requiredFps && (
+                    <div className="mt-2">
+                      <Toggle checked={!!sel.fpsOnlyTakeover} onChange={(v) => save({ fpsOnlyTakeover: v })} label="Solo en takeovers (TAKEOVER o 2X1 … 8X1 en el nombre)" />
+                    </div>
+                  )}
                 </Field>
                 <Field label="Duraciones permitidas (s)" hint="Separadas por coma. Vacío = cualquiera.">
                   <input

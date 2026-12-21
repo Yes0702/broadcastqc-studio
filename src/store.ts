@@ -16,11 +16,11 @@ import { findClient, loadClients, loadTolerance, saveClients, saveTolerance } fr
 import { autoPreset } from './core/autoPreset';
 import { readMediaInfo } from './core/mediaInfo';
 
-export type Tab = 'naming' | 'validate' | 'qc' | 'convert' | 'images' | 'clients';
+export type Tab = 'naming' | 'validate' | 'convert' | 'images' | 'clients';
 export type Role = 'ejecutivo' | 'programador';
 
 export const ROLE_TABS: Record<Role, Tab[]> = {
-  ejecutivo: ['naming', 'qc', 'clients'],
+  ejecutivo: ['naming', 'clients'],
   programador: ['validate', 'convert', 'images', 'clients'],
 };
 
