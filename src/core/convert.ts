@@ -9,7 +9,7 @@ function ntsc(fps: number): string {
   return String(fps);
 }
 
-export type EncodeSpeed = 'ultrafast' | 'veryfast' | 'medium';
+export type EncodeSpeed = 'ultrafast' | 'superfast' | 'veryfast' | 'medium';
 
 export interface ConvertJob {
   file: File;
@@ -262,7 +262,7 @@ export async function convertForClientFps(
     imageQuality: 90,
   };
   const out = await convertVideo(
-    { file, probe, options: { preset, rotation: 0, flipH: false, flipV: false, volumeDb: 0, audioMode: withAudio ? 'keep' : 'mute' }, speed: 'veryfast' },
+    { file, probe, options: { preset, rotation: 0, flipH: false, flipV: false, volumeDb: 0, audioMode: withAudio ? 'keep' : 'mute' }, speed: 'superfast' },
     onProgress,
   );
   return out;

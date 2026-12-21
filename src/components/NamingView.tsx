@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Archive, ChevronDown, ChevronUp, Copy, FileSignature, Loader2, Trash2, Wand2, Lightbulb, Download, ScanSearch } from 'lucide-react';
 import type { QCIssue } from '../types';
 import { autoPreset, deliveryPreset, fixBitrate } from '../core/autoPreset';
-import { techQC } from '../core/techQC';
+import { techQC, verifyFixed } from '../core/techQC';
 import { brandCheck, deliveryBrandIssues, deliverySuspects, readArtText, suspectText } from '../core/brandCheck';
 import { FpsSelect, fpsChoiceIssue, targetFps } from './FpsSelect';
 import { isHeavyForDevice } from '../core/device';
@@ -274,13 +274,19 @@ export function NamingView() {
     patch(r.id, { fixing: { p: 0, label: 'Preparando…' } });
     try {
       const out = await convertVideo(
-        { file: r.file, probe: r.info.probe, options: { preset, rotation: 0, flipH: false, flipV: false, volumeDb: 0, audioMode: withAudio ? 'keep' : 'mute' }, speed: 'veryfast' },
+        { file: r.file, probe: r.info.probe, options: { preset, rotation: 0, flipH: false, flipV: false, volumeDb: 0, audioMode: withAudio ? 'keep' : 'mute' }, speed: 'superfast' },
         (p, label) => patch(r.id, { fixing: { p, label } }),
       );
       URL.revokeObjectURL(out.url);
       patch(r.id, { fixed: { blob: out.blob, fps: preset.fps, audio: withAudio && !!r.info.probe?.audio, width: preset.width, height: preset.height }, fixing: undefined });
       toast(`Video corregido: ${preset.width}×${preset.height} · ${preset.fps} fps · ${preset.videoBitrateKbps} kbps.`, 'ok');
-      analyze(r.id, new File([out.blob], name.replace(/\.[^.]+$/, '.mp4'), { type: 'video/mp4' }), { ...r.info, width: preset.width, height: preset.height, fps: preset.fps, probe: undefined }, true, true);
+      // Verificación rápida: solo lo técnico (lo del contenido no cambia al recodificar).
+      patch(r.id, { analyzing: { p: 0.5, label: 'Verificando la versión corregida…' } });
+      try {
+        patch(r.id, { tech: await verifyFixed(new File([out.blob], name.replace(/\.[^.]+$/, '.mp4'), { type: 'video/mp4' }), preset, thresholds, r.tech ?? []), analyzing: undefined });
+      } catch (err) {
+        patch(r.id, { analyzing: undefined, techError: err instanceof Error ? err.message : String(err) });
+      }
     } catch (err) {
       patch(r.id, { fixing: undefined });
       toast(err instanceof Error ? err.message : String(err), 'error');

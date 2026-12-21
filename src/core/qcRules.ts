@@ -145,11 +145,9 @@ export function technicalRules(probe: MediaProbe, preset: Preset, thresholds: QC
     const bpp = (vKbps * 1000) / (v.width * v.height * fps);
     const factor = codec === 'hevc' || codec === 'vp9' || codec === 'av1' ? 0.6 : 1;
     const min = thresholds.minBitsPerPixel * factor;
-    if (bpp < min / 2) {
-      out.push(issue({ severity: 'critical', category: 'video', title: 'Tasa de bits muy baja (falsa alta definición)', detail: `${(vKbps / 1000).toFixed(2)} Mbps para ${v.width}×${v.height}@${fps} = ${bpp.toFixed(3)} bits/píxel. Probable pixelado o bloques; volver a convertir no recupera calidad. Pedir un archivo de mayor calidad.`, fixable: false }));
-    } else if (bpp < min) {
-      out.push(issue({ severity: 'warning', category: 'video', title: 'Tasa de bits baja', detail: `${(vKbps / 1000).toFixed(2)} Mbps = ${bpp.toFixed(3)} bits/píxel. Escenas con mucho movimiento pueden pixelarse. Revisar visualmente.`, fixable: false }));
-    } else if (vKbps > preset.videoBitrateKbps * 1.15) {
+    // El objetivo del equipo (6000 kbps en pantallas) manda: no se avisa de tasa baja si el video lo cumple.
+    const belowTarget = vKbps < preset.videoBitrateKbps * 0.8;
+    if (vKbps > preset.videoBitrateKbps * 1.15) {
       out.push(
         issue({
           severity: 'warning',
@@ -159,6 +157,10 @@ export function technicalRules(probe: MediaProbe, preset: Preset, thresholds: QC
           fixable: true,
         }),
       );
+    } else if (belowTarget && bpp < min / 2) {
+      out.push(issue({ severity: 'critical', category: 'video', title: 'Tasa de bits muy baja (falsa alta definición)', detail: `${(vKbps / 1000).toFixed(2)} Mbps para ${v.width}×${v.height}@${fps} = ${bpp.toFixed(3)} bits/píxel. Probable pixelado o bloques; volver a convertir no recupera calidad. Pedir un archivo de mayor calidad.`, fixable: false }));
+    } else if (belowTarget && bpp < min) {
+      out.push(issue({ severity: 'warning', category: 'video', title: 'Tasa de bits baja', detail: `${(vKbps / 1000).toFixed(2)} Mbps = ${bpp.toFixed(3)} bits/píxel. Escenas con mucho movimiento pueden pixelarse. Revisar visualmente.`, fixable: false }));
     }
   }
 
