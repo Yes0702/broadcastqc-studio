@@ -4,6 +4,7 @@ import type { QCIssue } from '../types';
 import { autoPreset, deliveryPreset, fixBitrate } from '../core/autoPreset';
 import { techQC, verifyFixed } from '../core/techQC';
 import { friendlyReadError } from '../core/fileSnapshot';
+import { AudioButton } from './AudioButton';
 import { lumaMap, takeoverIssues, type LumaMap } from '../core/takeoverCheck';
 import { brandCheck, deliveryBrandIssues, deliverySuspects, readArtText, suspectText } from '../core/brandCheck';
 import { FpsSelect, fpsChoiceIssue, targetFps } from './FpsSelect';
@@ -429,15 +430,15 @@ export function NamingView() {
           {rows.length > 0 && (
             <div className="mb-2 space-y-1">
               {rows.some((r) => r.info?.kind === 'video') && (
-                <Toggle
-                  checked={withAudio}
+                <AudioButton
+                  on={withAudio}
+                  count={rows.filter((r) => r.info?.kind === 'video').length}
                   onChange={(v) => {
                     setWithAudio(v);
                     const hadFixed = rows.some((r) => r.fixed);
                     setRows((p) => p.map((r) => ({ ...r, out: undefined, fixed: undefined })));
                     if (hadFixed) toast('Cambió el audio: vuelve a corregir los videos.', 'warn');
                   }}
-                  label={withAudio ? 'Exportar videos con audio · encendido: salen con su audio' : 'Exportar videos con audio · apagado: salen sin audio (por defecto)'}
                 />
               )}
               {rows.some((r) => r.info?.kind === 'video') && (
@@ -485,6 +486,7 @@ export function NamingView() {
                               {r.info?.kind === 'video' && ` · ${r.fixed ? r.fixed.fps : r.info.fps ?? '?'} fps`}
                               {r.info?.durationSec ? ` · ${r.info.durationSec.toFixed(1)} s` : ''} · {formatBytes(r.fixed?.blob.size ?? r.file.size)}
                               {r.fixed && <span className="text-emerald-300"> · corregido</span>}
+                              {r.info?.kind === 'video' && !!r.info.probe?.audio && (withAudio ? <span className="text-cyan-200"> · 🔊 sale con audio</span> : <span className="text-slate-400"> · 🔇 sale sin audio</span>)}
                             </>
                           )}
                         </p>

@@ -8,6 +8,7 @@ import { convertVideo, stripAudio } from '../core/convert';
 import { autoPreset, fixBitrate } from '../core/autoPreset';
 import { techQC, verifyFixed } from '../core/techQC';
 import { friendlyReadError } from '../core/fileSnapshot';
+import { AudioButton } from './AudioButton';
 import { Destinations, useSiteRows } from './Destinations';
 import { lumaMap, takeoverIssues, type LumaMap } from '../core/takeoverCheck';
 import { brandCheck, deliveryBrandIssues, deliverySuspects, readArtText, type Suspect } from '../core/brandCheck';
@@ -411,19 +412,24 @@ export function ValidateView() {
                 {filter === 'all' ? 'Ver solo con problemas' : 'Ver todos'}
               </button>
             </div>
+            {rows.some((r) => r.info?.kind === 'video') && (
+              <div className="mb-2">
+                <AudioButton
+                  on={withAudio}
+                  count={rows.filter((r) => r.info?.kind === 'video').length}
+                  onChange={(v) => {
+                    setWithAudio(v);
+                    const hadFixed = rows.some((r) => r.fixed);
+                    // Lo corregido se hizo con o sin audio: vuelve al original.
+                    setRows((p) => p.map((r) => ({ ...r, out: undefined, fixed: undefined })));
+                    if (hadFixed) toast('Cambió el audio: vuelve a corregir los videos.', 'warn');
+                  }}
+                />
+              </div>
+            )}
             <div className="mb-3 grid gap-1 sm:grid-cols-2">
               <Toggle checked={useSuggested} onChange={setUseSuggested} label="Usar el nombre sugerido en el ZIP" />
               <Toggle checked={exactSize} onChange={(v) => { setExactSize(v); setRows((p) => p.map((r) => ({ ...r, out: undefined }))); }} label={`Ajustar imágenes a la medida marcada (±${tol} px)`} />
-              {rows.some((r) => r.info?.kind === 'video') && (
-                <Toggle
-                  checked={withAudio}
-                  onChange={(v) => {
-                    setWithAudio(v);
-                    setRows((p) => p.map((r) => ({ ...r, out: undefined })));
-                  }}
-                  label={withAudio ? 'Exportar videos con audio · encendido' : 'Exportar videos con audio · apagado: salen sin audio'}
-                />
-              )}
               {rows.some((r) => r.info?.kind === 'video') && (
                 <FpsSelect
                   value={fpsChoice}
@@ -478,6 +484,7 @@ export function ValidateView() {
                               {r.info?.kind === 'video' ? ` · ${r.fixed ? r.fixed.fps : r.info.fps ?? '?'} fps` : ''}
                             </span>
                             <span className="chip">{formatBytes(r.fixed?.blob.size ?? r.file.size)}</span>
+                            {r.info?.kind === 'video' && !!r.info.probe?.audio && <span className={`chip ${withAudio ? 'text-cyan-200' : 'text-slate-400'}`}>{withAudio ? '🔊 sale con audio' : '🔇 sale sin audio'}</span>}
                           </div>
                         )}
                       </div>
