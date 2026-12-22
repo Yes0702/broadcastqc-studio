@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { ChevronDown, ChevronRight, MapPin } from 'lucide-react';
 import type { Client } from '../core/naming';
 import { loadSites, sitesFor, sitesWithMeasure, type Site } from '../core/sites';
+import { kindLabel, menuKind, takeoverFormatsOf, takeoverMatch } from '../core/takeovers';
 
 type Rows = Awaited<ReturnType<typeof loadSites>>;
 
@@ -21,14 +22,28 @@ export function useSiteRows(): Rows | null {
 const near = (a: number, b: number, tol: number) => Math.abs(a - b) <= tol;
 
 /**
+ * Si el arte no trae "3x1"/"5x1"… en el nombre pero su medida es de takeover y el cliente tiene un solo
+ * tipo de menú donde cabe, ese tipo ("3x1 HH"): sirve para revisar la cuadrícula del takeover.
+ */
+export function takeoverHint(client: Client | undefined, rows: Rows | null, width: number, height: number, tol: number): string {
+  if (!client || !rows || !takeoverFormatsOf(width, height, tol).length) return '';
+  const sites = sitesFor(client, rows);
+  if (sitesWithMeasure(sites, width, height, tol).length) return '';
+  const m = takeoverMatch(sites, width, height, tol);
+  return m && m.kinds.length === 1 ? kindLabel(m.kinds[0]) : '';
+}
+
+/**
  * Destino del arte: de qué cliente es y en qué pantallas de Broadsign cabe su medida.
  * Si no se reconoce el cliente (o no tiene pantallas con esa medida), qué clientes sí las tienen.
  */
 export function Destinations({ client, width, height, tol, rows }: { client: Client | undefined; width: number; height: number; tol: number; rows: Rows | null }) {
   const [open, setOpen] = useState(false);
-  const mine: Site[] = useMemo(() => (client && rows ? sitesWithMeasure(sitesFor(client, rows), width, height, tol) : []), [client, rows, width, height, tol]);
+  const all: Site[] = useMemo(() => (client && rows ? sitesFor(client, rows) : []), [client, rows]);
+  const mine: Site[] = useMemo(() => sitesWithMeasure(all, width, height, tol), [all, width, height, tol]);
+  const tk = useMemo(() => (mine.length ? undefined : takeoverMatch(all, width, height, tol)), [all, mine.length, width, height, tol]);
   const others = useMemo(() => {
-    if (!rows || mine.length) return [];
+    if (!rows || mine.length || takeoverFormatsOf(width, height, tol).length) return [];
     const count = new Map<string, number>();
     for (const r of rows) if (near(r[2], width, tol) && near(r[3], height, tol)) count.set(r[0], (count.get(r[0]) ?? 0) + 1);
     return [...count].sort((a, b) => b[1] - a[1]);
@@ -60,6 +75,30 @@ export function Destinations({ client, width, height, tol, rows }: { client: Cli
               </ul>
             )}
           </>
+        ) : tk && tk.sites.length ? (
+          <>
+            <button type="button" className="flex items-start gap-1 text-left text-sky-200 hover:underline" onClick={() => setOpen(!open)} aria-expanded={open}>
+              {open ? <ChevronDown className="mt-0.5 h-3 w-3 shrink-0" /> : <ChevronRight className="mt-0.5 h-3 w-3 shrink-0" />}
+              <MapPin className="mt-0.5 h-3 w-3 shrink-0 text-accent" />
+              <span>
+                No hay pantallas de {dims}, pero <b>puede ser un takeover</b> ({tk.kinds.map(kindLabel).join(', ')}): {client.code} tiene {tk.sites.length} menú(s) donde cabe ({byCountry(tk.sites)}). Valida que sea el takeover y el menú correcto.
+              </span>
+            </button>
+            {open && (
+              <ul className="mt-1 max-h-48 space-y-0.5 overflow-auto pl-5 text-slate-300">
+                {tk.sites.map((s) => (
+                  <li key={s.id + s.full} title={s.full}>
+                    {s.label} <span className="text-sky-300/70">· menú {kindLabel(menuKind(s.full)!)}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </>
+        ) : tk ? (
+          <p className="text-amber-200">
+            <MapPin className="mr-1 inline h-3 w-3" />
+            {client.code} no tiene pantallas de {dims}. Esa medida es de <b>takeover</b> ({tk.formats.map((f) => f.name.replace(/^TAKEOVER /, '')).join(' / ')}), pero no se le encontraron menús de ese tipo en Broadsign: valida en qué menú va.
+          </p>
         ) : (
           <p className="text-amber-200">
             <MapPin className="mr-1 inline h-3 w-3" />
@@ -71,6 +110,7 @@ export function Destinations({ client, width, height, tol, rows }: { client: Cli
         <p className="text-amber-200">
           <MapPin className="mr-1 inline h-3 w-3" />
           No se reconoce el cliente en el nombre.{' '}
+          {takeoverFormatsOf(width, height, tol).length > 0 && `Esa medida es de takeover (${takeoverFormatsOf(width, height, tol).map((f) => f.name.replace(/^TAKEOVER /, '')).join(' / ')}). `}
           {others.length ? `Pantallas de ${dims}: ${others.slice(0, 6).map(([c, n]) => `${c} (${n})`).join(', ')}${others.length > 6 ? ` y ${others.length - 6} clientes más` : ''}.` : `Ninguna pantalla de Broadsign mide ${dims}.`}
         </p>
       )}

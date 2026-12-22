@@ -5,6 +5,7 @@ import { autoPreset, deliveryPreset, fixBitrate } from '../core/autoPreset';
 import { techQC, verifyFixed } from '../core/techQC';
 import { friendlyReadError } from '../core/fileSnapshot';
 import { AudioButton } from './AudioButton';
+import { takeoverHint, useSiteRows } from './Destinations';
 import { lumaMap, takeoverIssues, type LumaMap } from '../core/takeoverCheck';
 import { brandCheck, deliveryBrandIssues, deliverySuspects, readArtText, suspectText } from '../core/brandCheck';
 import { FpsSelect, fpsChoiceIssue, targetFps } from './FpsSelect';
@@ -76,6 +77,7 @@ export function NamingView() {
   const [adjust, setAdjust] = useState(true);
   /** Por defecto los videos salen sin audio: casi ninguna pantalla tiene sonido. */
   const [withAudio, setWithAudio] = useState(false);
+  const siteRows = useSiteRows();
   /** Fotogramas con que salen los videos corregidos (29.97 por defecto). */
   const [fpsChoice, setFpsChoice] = useState('29.97');
   /** Alerta de otro cliente oculta (se vuelve a mostrar al cambiar de cliente). */
@@ -183,7 +185,7 @@ export function NamingView() {
     }
     if (r.info.error) res.push({ id: `er-${r.id}`, severity: 'warning', category: 'tecnico', title: 'Lectura parcial', detail: r.info.error });
     if (!brandHidden) res.push(...deliveryBrandIssues(r.id, suspects, client));
-    res.push(...takeoverIssues(r.id, `${name} ${r.screen} ${r.file.name}`, r.info.width, r.info.height, r.lum));
+    res.push(...takeoverIssues(r.id, `${name} ${r.screen} ${r.file.name} ${takeoverHint(client, siteRows, r.info.width, r.info.height, tol)}`, r.info.width, r.info.height, r.lum));
     // Revisión técnica: solo lo que no es informativo.
     // Sin audio en la descarga, los avisos de audio no aplican.
     res.push(...(r.tech ?? []).filter((i) => i.severity !== 'info' && (withAudio || i.category !== 'audio')));

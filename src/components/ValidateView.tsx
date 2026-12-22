@@ -9,7 +9,7 @@ import { autoPreset, fixBitrate } from '../core/autoPreset';
 import { techQC, verifyFixed } from '../core/techQC';
 import { friendlyReadError } from '../core/fileSnapshot';
 import { AudioButton } from './AudioButton';
-import { Destinations, useSiteRows } from './Destinations';
+import { Destinations, takeoverHint, useSiteRows } from './Destinations';
 import { lumaMap, takeoverIssues, type LumaMap } from '../core/takeoverCheck';
 import { brandCheck, deliveryBrandIssues, deliverySuspects, readArtText, type Suspect } from '../core/brandCheck';
 import { FpsSelect, fpsChoiceIssue, targetFps } from './FpsSelect';
@@ -128,7 +128,7 @@ export function ValidateView() {
     return [
       ...(checks.get(r.id)?.issues ?? []),
       ...deliveryBrandIssues(r.id, c ? suspectsByClient.get(c.id) ?? [] : [], c),
-      ...(r.info ? takeoverIssues(r.id, `${curName(r)} ${r.file.name}`, r.info.width, r.info.height, r.lum) : []),
+      ...(r.info ? takeoverIssues(r.id, `${curName(r)} ${r.file.name} ${takeoverHint(clientOf(r), siteRows, r.info.width, r.info.height, tol)}`, r.info.width, r.info.height, r.lum) : []),
       ...(r.tech ?? []).filter((i) => withAudio || i.category !== 'audio'),
       ...(r.info?.kind === 'video' ? fpsChoiceIssue(r.id, r.fixed?.fps ?? r.info.fps, fpsChoice, requiredFpsFor(c, curName(r))) : []),
     ];

@@ -1,5 +1,7 @@
 import { clientKey, norm, type Client, type ClientFormat } from './naming';
 import NETWORK from './networkClients.json';
+import TAKEOVER_CLIENTS from './takeoverClients.json';
+import { TAKEOVER_FORMATS } from './takeovers';
 
 const KEY = 'bqc.clients.v1';
 const TOL_KEY = 'bqc.tolerance.v1';
@@ -27,15 +29,7 @@ function measuresClient(code: string, name: string, list: string[], notes = ''):
  * el lienzo es una cuadrícula de splitters (bloques 2×2) y las posiciones sin pantalla van en negro.
  * 3x1 VV y 4x1 VV miden 1080x1920, igual que una pantalla VV: se reconocen por el nombre (_3x1_VV).
  */
-export const KFC_TAKEOVERS: ClientFormat[] = [
-  { name: 'TAKEOVER 2X1 HH · 5X1 HH · 6X1 HH', width: 3840, height: 1080, uses: 0 },
-  { name: 'TAKEOVER 3X1 HH · 4X1 HH · 2X1 HH DOBLECARA', width: 3412, height: 1920, uses: 0 },
-  { name: 'TAKEOVER 3X1 HH LINEAL', width: 5760, height: 1080, uses: 0 },
-  { name: 'TAKEOVER 3X1 VV LINEAL', width: 3240, height: 1920, uses: 0 },
-  { name: 'TAKEOVER 5X1 SPLITTER HH', width: 2880, height: 1080, uses: 0 },
-  { name: 'TAKEOVER 5X1 VV · 6X1 VV · 7X1 VV', width: 2160, height: 1920, uses: 0 },
-  { name: 'TAKEOVER 8X1 VV', width: 4320, height: 3840, uses: 0 },
-];
+export const KFC_TAKEOVERS: ClientFormat[] = TAKEOVER_FORMATS.map((t) => ({ name: t.name, width: t.width, height: t.height, uses: 0 }));
 
 /** Suma los takeovers a KFC; una medida suelta igual (p. ej. "4320x3840") toma el nombre del takeover. */
 function addKfcTakeovers(c: Partial<Client> | undefined): boolean {
@@ -186,10 +180,41 @@ function mergeNetwork(list: Partial<Client>[]): void {
   }
 }
 
+/**
+ * Clientes con menús 2x1 … 8x1 en Broadsign: se les suman las medidas de takeover que caben en sus menús
+ * (las mismas de KFC). Si ya tienen esa medida, no se toca.
+ */
+function addNetworkTakeovers(list: Partial<Client>[]): boolean {
+  let changed = false;
+  for (const [code, kinds] of Object.entries(TAKEOVER_CLIENTS as Record<string, string[]>)) {
+    const c = findClient(list as Client[], code);
+    if (!c) continue;
+    const formats = c.formats ?? [];
+    for (const t of TAKEOVER_FORMATS) {
+      if (!t.kinds.some((k) => kinds.includes(k))) continue;
+      if (formats.some((f) => f.name === t.name)) continue;
+      const same = formats.find((f) => f.width === t.width && f.height === t.height);
+      if (same) {
+        // Una medida suelta igual ("3412x1920") toma el nombre del takeover; un nombre puesto a mano se respeta.
+        if (/^(\d+x\d+)$/i.test(same.name)) {
+          same.name = t.name;
+          changed = true;
+        }
+        continue;
+      }
+      formats.push({ name: t.name, width: t.width, height: t.height, uses: 0 });
+      changed = true;
+    }
+    c.formats = formats;
+  }
+  return changed;
+}
+
 /** Lista inicial: clientes de ejemplo + toda la red. */
 function initialClients(): Client[] {
   const list: Partial<Client>[] = SEED_CLIENTS.map((c) => ({ ...c, formats: c.formats.map((f) => ({ ...f })) }));
   mergeNetwork(list);
+  addNetworkTakeovers(list);
   return list as Client[];
 }
 
@@ -212,7 +237,7 @@ function toMeasuresOnly(c: Partial<Client> | undefined): boolean {
   return true;
 }
 
-const FIX_VERSION = 7;
+const FIX_VERSION = 8;
 
 /** Correcciones puntuales de datos de ejemplo ya guardados (solo si siguen con el valor viejo). */
 function applyFixes(list: Partial<Client>[]): boolean {
@@ -279,6 +304,8 @@ function applyFixes(list: Partial<Client>[]): boolean {
   }
   // 7: medidas de los takeovers de KFC.
   if (done < 7 && addKfcTakeovers(byCode('KFC'))) changed = true;
+  // 8: medidas de takeover para todo cliente con menús 2x1 … 8x1 (p. ej. ALPINA 3x1 HH → 3412x1920).
+  if (done < 8 && addNetworkTakeovers(list)) changed = true;
   localStorage.setItem(FIX_KEY, String(FIX_VERSION));
   return changed;
 }
