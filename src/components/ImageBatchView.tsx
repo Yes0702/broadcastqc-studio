@@ -248,7 +248,7 @@ export function ImageBatchView() {
       </div>
 
       <div className="min-w-0 space-y-4">
-        <DropZone onFiles={addImages} accept="image/*" title="Arrastra cientos de imágenes" subtitle={`Procesamiento en ${imageConcurrency()} hilos en paralelo · la memoria se libera tras cada archivo`} compact={items.length > 0} />
+        <DropZone snapshot={false} onFiles={addImages} accept="image/*" title="Arrastra cientos de imágenes" subtitle={`Procesamiento en ${imageConcurrency()} hilos en paralelo · la memoria se libera tras cada archivo`} compact={items.length > 0} />
         <Card
           title={`Lote de imágenes (${items.length})`}
           icon={<Images className="h-4 w-4 text-accent" />}

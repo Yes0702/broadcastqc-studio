@@ -7,6 +7,7 @@ import { readMediaInfo, isImageName, isVideoName, type MediaInfo } from '../core
 import { convertVideo, stripAudio } from '../core/convert';
 import { autoPreset, fixBitrate } from '../core/autoPreset';
 import { techQC, verifyFixed } from '../core/techQC';
+import { friendlyReadError } from '../core/fileSnapshot';
 import { lumaMap, takeoverIssues, type LumaMap } from '../core/takeoverCheck';
 import { brandCheck, deliveryBrandIssues, deliverySuspects, readArtText, type Suspect } from '../core/brandCheck';
 import { FpsSelect, fpsChoiceIssue, targetFps } from './FpsSelect';
@@ -153,7 +154,7 @@ export function ValidateView() {
           }
         }
       } catch (err) {
-        patch(id, { analyzing: undefined, techError: err instanceof Error ? err.message : String(err) });
+        patch(id, { analyzing: undefined, techError: friendlyReadError(err instanceof Error ? err.message : String(err)) });
       }
     });
   };
@@ -223,7 +224,7 @@ export function ValidateView() {
       try {
         patch(r.id, { tech: await verifyFixed(fixedFile, preset, thresholds, r.tech ?? []), analyzing: undefined });
       } catch (err) {
-        patch(r.id, { analyzing: undefined, techError: err instanceof Error ? err.message : String(err) });
+        patch(r.id, { analyzing: undefined, techError: friendlyReadError(err instanceof Error ? err.message : String(err)) });
       }
     } catch (err) {
       patch(r.id, { fixing: undefined });

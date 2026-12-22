@@ -1,5 +1,7 @@
 import { useRef, useState } from 'react';
 import { UploadCloud } from 'lucide-react';
+import { snapshotFiles } from '../core/fileSnapshot';
+import { toast } from '../store';
 
 interface Props {
   onFiles: (files: File[]) => void;
@@ -7,10 +9,19 @@ interface Props {
   title: string;
   subtitle: string;
   compact?: boolean;
+  /** Copiar los archivos en memoria al cargarlos (por defecto sí; las imágenes en lote no lo necesitan). */
+  snapshot?: boolean;
 }
 
-export function DropZone({ onFiles, accept, title, subtitle, compact = false }: Props) {
+export function DropZone({ onFiles, accept, title, subtitle, compact = false, snapshot = true }: Props) {
   const input = useRef<HTMLInputElement>(null);
+  const take = (list: File[]) => {
+    if (!snapshot) return onFiles(list);
+    void snapshotFiles(list).then(({ ok, failed }) => {
+      if (failed.length) toast(`No se pudo leer ${failed.join(', ')}. Si viene de un ZIP o de la nube, extráelo o descárgalo a una carpeta del equipo y cárgalo de nuevo.`, 'error');
+      if (ok.length) onFiles(ok);
+    });
+  };
   const [over, setOver] = useState(false);
 
   return (
@@ -27,7 +38,7 @@ export function DropZone({ onFiles, accept, title, subtitle, compact = false }: 
       onDrop={(e) => {
         e.preventDefault();
         setOver(false);
-        if (e.dataTransfer.files.length) onFiles(Array.from(e.dataTransfer.files));
+        if (e.dataTransfer.files.length) take(Array.from(e.dataTransfer.files));
       }}
       className={`group relative flex cursor-pointer flex-col items-center justify-center overflow-hidden rounded-2xl border-2 border-dashed text-center transition ${
         over ? 'border-accent bg-accent/10' : 'border-white/10 bg-ink-900/40 hover:border-accent/50 hover:bg-ink-900/70'
@@ -44,7 +55,7 @@ export function DropZone({ onFiles, accept, title, subtitle, compact = false }: 
         accept={accept}
         className="hidden"
         onChange={(e) => {
-          if (e.target.files?.length) onFiles(Array.from(e.target.files));
+          if (e.target.files?.length) take(Array.from(e.target.files));
           e.target.value = '';
         }}
       />

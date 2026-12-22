@@ -3,6 +3,7 @@ import { Archive, ChevronDown, ChevronUp, Copy, FileSignature, Loader2, Trash2, 
 import type { QCIssue } from '../types';
 import { autoPreset, deliveryPreset, fixBitrate } from '../core/autoPreset';
 import { techQC, verifyFixed } from '../core/techQC';
+import { friendlyReadError } from '../core/fileSnapshot';
 import { lumaMap, takeoverIssues, type LumaMap } from '../core/takeoverCheck';
 import { brandCheck, deliveryBrandIssues, deliverySuspects, readArtText, suspectText } from '../core/brandCheck';
 import { FpsSelect, fpsChoiceIssue, targetFps } from './FpsSelect';
@@ -127,7 +128,7 @@ export function NamingView() {
           }
         }
       } catch (err) {
-        patch(id, { analyzing: undefined, techError: err instanceof Error ? err.message : String(err) });
+        patch(id, { analyzing: undefined, techError: friendlyReadError(err instanceof Error ? err.message : String(err)) });
       }
     });
   };
@@ -291,7 +292,7 @@ export function NamingView() {
       try {
         patch(r.id, { tech: await verifyFixed(new File([out.blob], name.replace(/\.[^.]+$/, '.mp4'), { type: 'video/mp4' }), preset, thresholds, r.tech ?? []), analyzing: undefined });
       } catch (err) {
-        patch(r.id, { analyzing: undefined, techError: err instanceof Error ? err.message : String(err) });
+        patch(r.id, { analyzing: undefined, techError: friendlyReadError(err instanceof Error ? err.message : String(err)) });
       }
     } catch (err) {
       patch(r.id, { fixing: undefined });
