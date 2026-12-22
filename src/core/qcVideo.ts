@@ -72,11 +72,14 @@ export async function runFullVideoQC(
       // un píxel cuenta como negro hasta ~20 % de brillo y basta con el 95 % del cuadro.
       const pixTh = Math.max(0.15, thresholds.blackPixelThreshold).toFixed(2);
 
+      // En un hilo, la salida de capturas dentro del mismo pase deja al motor pegado (se acumulan
+      // cuadros en memoria hasta que deja de responder): ahí las capturas se sacan aparte, saltando a cada punto.
+      const separateSamples = light || engine.threadArgs()[1] === '1';
       const graph: string[] = [
-        `[0:v:0]split=3[q][t][s]`,
+        separateSamples ? `[0:v:0]split=2[q][t]` : `[0:v:0]split=3[q][t][s]`,
         `[q]scale=${qw}:-2,blackdetect=d=${thresholds.blackMinSec}:pix_th=${pixTh}:pic_th=0.95,freezedetect=n=${thresholds.freezeNoiseDb}dB:d=${thresholds.freezeMinSec},vfrdet[qo]`,
         `[t]scale=${tw}:${th}:flags=area,format=gray[to]`,
-        `[s]select='gte(t\\,${offset.toFixed(3)})*(isnan(prev_selected_t)+gte(t-prev_selected_t\\,${(step * 0.98).toFixed(3)}))',scale=${light ? 320 : 480}:-2[so]`,
+        ...(separateSamples ? [] : [`[s]select='gte(t\\,${offset.toFixed(3)})*(isnan(prev_selected_t)+gte(t-prev_selected_t\\,${(step * 0.98).toFixed(3)}))',scale=480:-2[so]`]),
       ];
       const hasAudio = !!probe.audio;
       if (hasAudio) {
@@ -110,16 +113,7 @@ export async function runFullVideoQC(
         '-f',
         'rawvideo',
         '/luma.raw',
-        ...thr,
-        '-map',
-        '[so]',
-        '-fps_mode',
-        'vfr',
-        '-frames:v',
-        String(SAMPLE_COUNT),
-        '-q:v',
-        '4',
-        '/qcframe_%02d.jpg',
+        ...(separateSamples ? [] : [...thr, '-map', '[so]', '-fps_mode', 'vfr', '-frames:v', String(SAMPLE_COUNT), '-q:v', '4', '/qcframe_%02d.jpg']),
       ];
       if (hasAudio) args.push(...thr, '-map', '[ao]', '-f', 'null', '-');
 
@@ -145,6 +139,13 @@ export async function runFullVideoQC(
         console.warn('Sin señal de luminancia', err);
       }
 
+      if (separateSamples) {
+        for (let i = 1; i <= SAMPLE_COUNT; i++) {
+          onProgress(0.88 + (0.02 * i) / SAMPLE_COUNT, `Tomando muestras ${i}/${SAMPLE_COUNT}…`);
+          const t = Math.min(offset + (i - 1) * step, Math.max(0, dur - 0.05));
+          await engine.exec(ff, ['-hide_banner', '-nostats', ...thr, '-ss', t.toFixed(3), '-i', input.path, ...thr, '-frames:v', '1', '-vf', 'scale=480:-2', '-q:v', '4', '-y', `/qcframe_${i.toString().padStart(2, '0')}.jpg`]);
+        }
+      }
       onProgress(0.9, 'Midiendo exposición y nitidez…');
       const frames: FrameStats[] = [];
       for (let i = 1; i <= SAMPLE_COUNT; i++) {

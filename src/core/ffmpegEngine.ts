@@ -236,10 +236,10 @@ class FFmpegEngine {
   }
 }
 
-/** Fallo interno del motor (memoria agotada o dañada), no del archivo. */
+/** Fallo interno del motor (memoria agotada o dañada, o se quedó pegado), no del archivo. */
 export function isWasmCrash(err: unknown): boolean {
   const m = err instanceof Error ? `${err.name} ${err.message}` : String(err);
-  return /RuntimeError|memory access out of bounds|out of memory|Aborted|unreachable|Cannot enlarge memory|Array buffer allocation failed/i.test(m);
+  return /RuntimeError|memory access out of bounds|out of memory|Aborted|unreachable|Cannot enlarge memory|Array buffer allocation failed|dejó de responder|terminate|called FFmpeg.terminate/i.test(m);
 }
 
 export const engine = new FFmpegEngine();
