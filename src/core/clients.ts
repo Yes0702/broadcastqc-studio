@@ -22,6 +22,37 @@ function measuresClient(code: string, name: string, list: string[], notes = ''):
   return { id: `seed-${code.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`, name, code, durations: [], useHHVV: true, formats: measures(...list), campaigns: [], notes, uses: 0, updatedAt: now() };
 }
 
+/**
+ * Takeovers de KFC (Broadsign, bundles de Martes Loco CO y EC, dic. 2026). Varios comparten medida:
+ * el lienzo es una cuadrícula de splitters (bloques 2×2) y las posiciones sin pantalla van en negro.
+ * 3x1 VV y 4x1 VV miden 1080x1920, igual que una pantalla VV: se reconocen por el nombre (_3x1_VV).
+ */
+export const KFC_TAKEOVERS: ClientFormat[] = [
+  { name: 'TAKEOVER 2X1 HH · 5X1 HH · 6X1 HH', width: 3840, height: 1080, uses: 0 },
+  { name: 'TAKEOVER 3X1 HH · 4X1 HH · 2X1 HH DOBLECARA', width: 3412, height: 1920, uses: 0 },
+  { name: 'TAKEOVER 3X1 HH LINEAL', width: 5760, height: 1080, uses: 0 },
+  { name: 'TAKEOVER 3X1 VV LINEAL', width: 3240, height: 1920, uses: 0 },
+  { name: 'TAKEOVER 5X1 SPLITTER HH', width: 2880, height: 1080, uses: 0 },
+  { name: 'TAKEOVER 5X1 VV · 6X1 VV · 7X1 VV', width: 2160, height: 1920, uses: 0 },
+  { name: 'TAKEOVER 8X1 VV', width: 4320, height: 3840, uses: 0 },
+];
+
+/** Suma los takeovers a KFC; una medida suelta igual (p. ej. "4320x3840") toma el nombre del takeover. */
+function addKfcTakeovers(c: Partial<Client> | undefined): boolean {
+  if (!c) return false;
+  const formats = c.formats ?? [];
+  let changed = false;
+  for (const t of KFC_TAKEOVERS) {
+    if (formats.some((f) => f.name === t.name)) continue;
+    const same = formats.find((f) => f.width === t.width && f.height === t.height && /^(\d+x\d+)$/i.test(f.name));
+    if (same) same.name = t.name;
+    else formats.push({ ...t });
+    changed = true;
+  }
+  c.formats = formats;
+  return changed;
+}
+
 /** Clientes de ejemplo: BOSI con las pantallas del ZIP de muestra, KFC (15 fps) y TIGO (LED, por completar). */
 export const SEED_CLIENTS: Client[] = [
   {
@@ -44,7 +75,7 @@ export const SEED_CLIENTS: Client[] = [
     fpsOnlyTakeover: true,
     durations: [],
     useHHVV: true,
-    formats: [],
+    formats: KFC_TAKEOVERS.map((f) => ({ ...f })),
     campaigns: [],
     notes: 'Menús con pantallas HH y VV (videos o estáticos) y LED/videowall hasta 4K, en Colombia y Ecuador. Los takeovers (el arte que cubre todas las pantallas del menú: 2X1 a 8X1, horizontal o vertical) van a 15 fps.',
     uses: 0,
@@ -181,7 +212,7 @@ function toMeasuresOnly(c: Partial<Client> | undefined): boolean {
   return true;
 }
 
-const FIX_VERSION = 6;
+const FIX_VERSION = 7;
 
 /** Correcciones puntuales de datos de ejemplo ya guardados (solo si siguen con el valor viejo). */
 function applyFixes(list: Partial<Client>[]): boolean {
@@ -246,6 +277,8 @@ function applyFixes(list: Partial<Client>[]): boolean {
     }
     changed = true;
   }
+  // 7: medidas de los takeovers de KFC.
+  if (done < 7 && addKfcTakeovers(byCode('KFC'))) changed = true;
   localStorage.setItem(FIX_KEY, String(FIX_VERSION));
   return changed;
 }
