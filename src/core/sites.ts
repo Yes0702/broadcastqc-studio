@@ -1,11 +1,11 @@
 /**
  * Pantallas (locales) de cada cliente según el Loop Snapshot de Broadsign (diciembre 2026).
  * Es un dato fijo que viaja con la app (no se guarda en el navegador) y se carga solo al abrir Clientes.
- * Las pantallas que en Broadsign no tienen medida se toman como HH (1920x1080) y quedan marcadas como asumidas.
+ * Si el nombre del display no trae la medida, se toma la de los artes programados; si tampoco, HH (1920x1080) asumido.
  */
 import type { Client } from './naming';
 
-/** [cliente, nombre en Broadsign, ancho, alto, país, ciudad, ID del display, medida asumida (1), local, frames] */
+/** [cliente, nombre en Broadsign, ancho, alto, país, ciudad, ID del display, origen de la medida (0 nombre, 1 asumida, 2 artes), local, frames] */
 type Row = [string, string, number, number, string, string, string, number, string, string];
 
 export interface Site {
@@ -21,8 +21,10 @@ export interface Site {
   city: string;
   /** ID del display unit en Broadsign. */
   id: string;
-  /** Sin medida en Broadsign: se toma como HH. */
+  /** Sin medida en Broadsign ni en sus artes: se toma como HH. */
   assumed: boolean;
+  /** Sin medida en el nombre del display: se tomó de los artes que tiene programados. */
+  fromArts: boolean;
   frames: string;
 }
 
@@ -57,14 +59,14 @@ export function sitesFor(client: Pick<Client, 'code' | 'name'>, rows: Row[]): Si
   for (const [cli, full, width, height, country, city, id, assumed, site, frames] of rows) {
     if (!hit(cli)) continue;
     const label = [country, city, site].filter(Boolean).join(' · ');
-    out.push({ full, site: site || full, label, width, height, country, city, id, assumed: assumed === 1, frames });
+    out.push({ full, site: site || full, label, width, height, country, city, id, assumed: assumed === 1, fromArts: assumed === 2, frames });
   }
   // Centros comerciales sin pantallas propias: las del Circuito Enmedio que están en ese centro ("ENM_BOG_CC_TITAN PLAZA_…").
   if (!out.length) {
     const mall = keys.map((k) => k.replace(/^(CC|CENTROCOMERCIAL)/, '')).filter((k) => k.length >= 4);
     for (const [cli, full, width, height, country, city, id, assumed, site, frames] of rows) {
       if (cli !== 'CIRCUITO ENMEDIO' || !full.split('_').some((p) => mall.includes(key(p)))) continue;
-      out.push({ full, site, label: [country, city, site].filter(Boolean).join(' · '), width, height, country, city, id, assumed: assumed === 1, frames });
+      out.push({ full, site, label: [country, city, site].filter(Boolean).join(' · '), width, height, country, city, id, assumed: assumed === 1, fromArts: assumed === 2, frames });
     }
   }
   return out.sort((a, b) => a.label.localeCompare(b.label));

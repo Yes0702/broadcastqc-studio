@@ -36,7 +36,8 @@ function SitesTable({ sites }: { sites: Site[] }) {
               </td>
               <td className="whitespace-nowrap px-2 py-1 font-mono">
                 {x.width}×{x.height}
-                {x.assumed && <span className="block font-sans text-[9px] text-amber-300/80" title="Sin medida en Broadsign: se toma como HH">HH asumido</span>}
+                {x.assumed && <span className="block font-sans text-[9px] text-amber-300/80" title="Sin medida en el nombre ni en sus artes: se toma como HH">{x.height > x.width ? 'VV' : 'HH'} asumido</span>}
+                {x.fromArts && <span className="block font-sans text-[9px] text-sky-300/80" title="El nombre del display no trae la medida: se tomó de los artes que tiene programados">según sus artes</span>}
               </td>
               <td className="hidden px-2 py-1 text-slate-400 md:table-cell">{x.frames || '—'}</td>
               <td className="hidden break-all px-2 py-1 font-mono text-[10px] text-slate-500 lg:table-cell">{x.full}</td>
@@ -79,6 +80,7 @@ function FormatsEditor({ client, onChange }: { client: Client; onChange: (f: Cli
   const sorted = [...client.formats].sort((a, b) => a.name.localeCompare(b.name));
   const orphans = sites.filter((x) => !client.formats.some((f) => Math.abs(x.width - f.width) <= tol && Math.abs(x.height - f.height) <= tol));
   const assumedAll = sites.filter((x) => x.assumed).length;
+  const fromArtsAll = sites.filter((x) => x.fromArts).length;
   return (
     <div className="space-y-2">
       <div className="grid grid-cols-[1fr_80px_80px_auto] gap-2">
@@ -128,6 +130,7 @@ function FormatsEditor({ client, onChange }: { client: Client; onChange: (f: Cli
                 const here = sitesWithMeasure(sites, f.width, f.height, tol);
                 const isOpen = open === f.name;
                 const assumedHere = here.filter((x) => x.assumed).length;
+                const fromArtsHere = here.filter((x) => x.fromArts).length;
                 return (
                 <Fragment key={f.name}>
                 <tr className="border-t border-white/[0.04]">
@@ -137,7 +140,8 @@ function FormatsEditor({ client, onChange }: { client: Client; onChange: (f: Cli
                       <button type="button" className="mt-0.5 flex items-center gap-1 text-left text-[10px] text-accent hover:underline" onClick={() => setOpen(isOpen ? null : f.name)} aria-expanded={isOpen}>
                         {isOpen ? <ChevronDown className="h-3 w-3 shrink-0" /> : <ChevronRight className="h-3 w-3 shrink-0" />}
                         {here.length === 1 ? here[0].label : `${here.length} pantallas con esta medida`}
-                        {assumedHere > 0 && <span className="text-amber-300/80"> · {assumedHere} sin medida en Broadsign</span>}
+                        {fromArtsHere > 0 && <span className="text-sky-300/80"> · {fromArtsHere} medida(s) según sus artes</span>}
+                        {assumedHere > 0 && <span className="text-amber-300/80"> · {assumedHere} sin medida (asumida)</span>}
                       </button>
                     )}
                   </td>
@@ -182,8 +186,9 @@ function FormatsEditor({ client, onChange }: { client: Client; onChange: (f: Cli
       {sites.length > 0 && (
         <p className="text-[10px] text-slate-500">
           <MapPin className="mr-1 inline h-3 w-3 text-accent" />
-          {sites.length} pantalla(s) de {client.code} en Broadsign (Loop Snapshot, diciembre 2026). Despliega cada medida para ver todos sus locales.
-          {assumedAll > 0 && ` ${assumedAll} no tienen medida en Broadsign y se toman como HH (1920×1080).`}
+          {sites.length} pantalla(s) de {client.code} en Broadsign (Loop Snapshot del 22 de diciembre de 2026). Despliega cada medida para ver todos sus locales.
+          {fromArtsAll > 0 && ` ${fromArtsAll} sin medida en el nombre: se tomó la de sus artes programados.`}
+          {assumedAll > 0 && ` ${assumedAll} sin medida en el nombre ni en sus artes: se toman como HH (1920×1080).`}
         </p>
       )}
       {sorted.length ? null : (
