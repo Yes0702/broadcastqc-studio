@@ -5,6 +5,7 @@
  */
 import type { MediaProbe, Preset, QCIssue, QCThresholds } from '../types';
 import { probeFile, runFullVideoQC } from './qcVideo';
+import { engine, isWasmCrash } from './ffmpegEngine';
 import { evaluateImage, technicalRules } from './qcRules';
 import { statsFromBlob } from './frameSampler';
 
@@ -21,8 +22,40 @@ export async function techQC(
     const stats = await statsFromBlob(file, 0);
     return { issues: evaluateImage(preset.width, preset.height, file.size, { ...stats, lumaStd: stats.lumaStd ?? 20 }, preset) };
   }
-  const { result, probe: p } = await runFullVideoQC(file, preset, thresholds, onProgress, probe);
-  return { issues: result.issues, probe: p };
+  try {
+    const { result, probe: p } = await runFullVideoQC(file, preset, thresholds, onProgress, probe);
+    return { issues: result.issues, probe: p };
+  } catch (err) {
+    if (!isWasmCrash(err)) throw err;
+    console.warn('[QC] El motor se quedó sin memoria; se reintenta con la revisión liviana.', err);
+  }
+  // 2.º intento: motor reiniciado y revisión liviana (menos resolución, sin sonoridad detallada).
+  engine.terminate();
+  onProgress(0.05, 'Reintentando con una revisión más liviana…');
+  try {
+    const { result, probe: p } = await runFullVideoQC(file, preset, thresholds, onProgress, probe, true);
+    return {
+      issues: [
+        ...result.issues,
+        { id: 'qc-light', severity: 'info', category: 'tecnico', title: 'Revisión liviana', detail: 'El equipo se quedó sin memoria con la revisión completa; se revisó con menos detalle (negros, congelados y audio básicos, sin sonoridad detallada).' },
+      ],
+      probe: p,
+    };
+  } catch (err) {
+    if (!isWasmCrash(err)) throw err;
+    console.warn('[QC] Tampoco alcanzó la memoria para la revisión liviana; solo datos técnicos.', err);
+  }
+  // 3.º: solo los datos técnicos (medida, fps, tasa de bits, códec), sin decodificar el video.
+  engine.terminate();
+  onProgress(0.5, 'Revisando solo los datos técnicos…');
+  const p = probe ?? (await probeFile(file));
+  return {
+    issues: [
+      ...technicalRules(p, preset, thresholds),
+      { id: 'qc-probe-only', severity: 'warning', category: 'tecnico', title: 'Contenido sin revisar', detail: 'Este equipo no tuvo memoria suficiente para decodificar el video: se revisaron medida, fps, tasa de bits y códec, pero no negros, congelados ni audio. Ciérralo y vuelve a cargarlo, o revísalo en un PC con más memoria.' },
+    ],
+    probe: p,
+  };
 }
 
 /** Hallazgos de contenido (negros, congelados, exposición…): no cambian al recodificar. */

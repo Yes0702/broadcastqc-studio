@@ -119,6 +119,8 @@ class FFmpegEngine {
         try {
           return await task(this.ffmpeg);
         } catch (err) {
+          // El núcleo queda dañado tras un fallo de memoria de WebAssembly: se reinicia para la próxima tarea.
+          if (!this.multiThread && isWasmCrash(err)) this.terminate();
           if (!this.multiThread || this.cancelRequested) throw err;
           console.warn('[FFmpeg] Falló en multihilo; se reintenta con un solo hilo.', err);
           this.terminate();
@@ -232,6 +234,12 @@ class FFmpegEngine {
     this.busy = false;
     this.emit();
   }
+}
+
+/** Fallo interno del motor (memoria agotada o dañada), no del archivo. */
+export function isWasmCrash(err: unknown): boolean {
+  const m = err instanceof Error ? `${err.name} ${err.message}` : String(err);
+  return /RuntimeError|memory access out of bounds|out of memory|Aborted|unreachable|Cannot enlarge memory|Array buffer allocation failed/i.test(m);
 }
 
 export const engine = new FFmpegEngine();

@@ -2,6 +2,7 @@ import type { QCIssue } from '../types';
 import type { MediaInfo } from './mediaInfo';
 import {
   buildName,
+  clientKey,
   cleanText,
   norm,
   findScreenInText,
@@ -57,7 +58,25 @@ export function guessClient(filename: string, clients: Client[]): Client | undef
       const c = findClient(clients, phrase);
       if (c) return c;
     }
+  // Con una letra de diferencia ("esentia" → ESENTTIA), en palabras de 5 letras o más.
+  for (let n = Math.min(3, words.length); n >= 1; n--)
+    for (let i = 0; i + n <= words.length; i++) {
+      const k = clientKey(words.slice(i, i + n).join(' '));
+      if (k.length < 5) continue;
+      const c = clients.find((x) => [clientKey(x.code), clientKey(x.name)].some((ck) => ck.length >= 5 && ck[0] === k[0] && oneEdit(ck, k)));
+      if (c) return c;
+    }
   return undefined;
+}
+
+/** ¿Difieren en una sola letra (de más, de menos o cambiada)? */
+function oneEdit(a: string, b: string): boolean {
+  if (a === b) return true;
+  if (Math.abs(a.length - b.length) > 1) return false;
+  let i = 0;
+  while (i < a.length && i < b.length && a[i] === b[i]) i++;
+  if (a.length === b.length) return a.slice(i + 1) === b.slice(i + 1);
+  return a.length > b.length ? a.slice(i + 1) === b.slice(i) : a.slice(i) === b.slice(i + 1);
 }
 
 /** Ejemplo de nombre correcto con el cliente de la pieza (si se reconoce) y su medida real. */

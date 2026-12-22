@@ -3,7 +3,7 @@
  * y falla ("NotFoundError … FileReaderSync") cuando el original deja de estar disponible: se abrió
  * desde un ZIP sin extraer, está en OneDrive/Drive sin descargar, o se movió o renombró mientras se revisaba.
  */
-const MAX_COPY = 600 * 1024 * 1024;
+const MAX_COPY = 300 * 1024 * 1024;
 
 export async function snapshotFiles(files: File[]): Promise<{ ok: File[]; failed: string[] }> {
   const ok: File[] = [];

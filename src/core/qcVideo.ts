@@ -31,6 +31,8 @@ export async function runFullVideoQC(
   thresholds: QCThresholds,
   onProgress: ProgressFn,
   knownProbe?: MediaProbe,
+  /** Revisión liviana (menos memoria): para reintentar cuando el motor se queda sin memoria. */
+  light = false,
 ): Promise<{ result: QCResult; probe: MediaProbe; posterThumb?: string }> {
   const t0 = performance.now();
   onProgress(0.02, 'Cargando motor de análisis…');
@@ -60,9 +62,10 @@ export async function runFullVideoQC(
       }
 
       const dur = probe.durationSec ?? 0;
-      const long = dur > 600;
+      const long = dur > 600 || light;
       const tw = long ? 32 : 64;
       const th = long ? 18 : 36;
+      const qw = light ? 320 : 640;
       const step = dur > 0 ? dur / SAMPLE_COUNT : 1;
       const offset = step / 2;
       // Negro "sucio" (con ruido o rayitas tenues de la exportación) también es negro en pantalla:
@@ -71,14 +74,16 @@ export async function runFullVideoQC(
 
       const graph: string[] = [
         `[0:v:0]split=3[q][t][s]`,
-        `[q]scale=640:-2,blackdetect=d=${thresholds.blackMinSec}:pix_th=${pixTh}:pic_th=0.95,freezedetect=n=${thresholds.freezeNoiseDb}dB:d=${thresholds.freezeMinSec},vfrdet[qo]`,
+        `[q]scale=${qw}:-2,blackdetect=d=${thresholds.blackMinSec}:pix_th=${pixTh}:pic_th=0.95,freezedetect=n=${thresholds.freezeNoiseDb}dB:d=${thresholds.freezeMinSec},vfrdet[qo]`,
         `[t]scale=${tw}:${th}:flags=area,format=gray[to]`,
-        `[s]select='gte(t\\,${offset.toFixed(3)})*(isnan(prev_selected_t)+gte(t-prev_selected_t\\,${(step * 0.98).toFixed(3)}))',scale=480:-2[so]`,
+        `[s]select='gte(t\\,${offset.toFixed(3)})*(isnan(prev_selected_t)+gte(t-prev_selected_t\\,${(step * 0.98).toFixed(3)}))',scale=${light ? 320 : 480}:-2[so]`,
       ];
       const hasAudio = !!probe.audio;
       if (hasAudio) {
         graph.push(
-          `[0:a:0]silencedetect=n=${thresholds.silenceDb}dB:d=${thresholds.silenceMinSec},ebur128=peak=true:framelog=verbose,astats=measure_perchannel=none[ao]`,
+          light
+            ? `[0:a:0]silencedetect=n=${thresholds.silenceDb}dB:d=${thresholds.silenceMinSec},astats=measure_perchannel=none[ao]`
+            : `[0:a:0]silencedetect=n=${thresholds.silenceDb}dB:d=${thresholds.silenceMinSec},ebur128=peak=true:framelog=verbose,astats=measure_perchannel=none[ao]`,
         );
       }
       const thr = engine.threadArgs();

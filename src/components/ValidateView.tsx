@@ -8,6 +8,7 @@ import { convertVideo, stripAudio } from '../core/convert';
 import { autoPreset, fixBitrate } from '../core/autoPreset';
 import { techQC, verifyFixed } from '../core/techQC';
 import { friendlyReadError } from '../core/fileSnapshot';
+import { Destinations, useSiteRows } from './Destinations';
 import { lumaMap, takeoverIssues, type LumaMap } from '../core/takeoverCheck';
 import { brandCheck, deliveryBrandIssues, deliverySuspects, readArtText, type Suspect } from '../core/brandCheck';
 import { FpsSelect, fpsChoiceIssue, targetFps } from './FpsSelect';
@@ -102,6 +103,7 @@ export function ValidateView() {
   }, [rows, clients, tol]);
 
   /** Cliente de la pieza: el del nombre o, si el nombre está mal, el que se reconozca en él. */
+  const siteRows = useSiteRows();
   const clientOf = (r: Row) => checks.get(r.id)?.client ?? guessClient(curName(r), clients);
   /** Hallazgos del nombre + hallazgos técnicos del arte. */
   /** Por cliente: otros clientes a los que apunta su entrega (todas sus piezas juntas). */
@@ -513,6 +515,7 @@ export function ValidateView() {
                         <ProgressBar value={r.analyzing.p} label={`Calidad: ${r.analyzing.label}`} />
                       </div>
                     )}
+                    {r.info && <Destinations client={clientOf(r)} width={r.fixed?.width ?? r.info.width} height={r.fixed?.height ?? r.info.height} tol={tol} rows={siteRows} />}
                     {r.techError && <p className="mt-1 text-[11px] text-red-300">No se pudo revisar la calidad: {r.techError}</p>}
                     {r.techPending && <p className="mt-1 text-[11px] text-amber-300">Video pesado para el celular: toca “Analizar calidad” o revísalo en un PC.</p>}
                     {r.editing && (
