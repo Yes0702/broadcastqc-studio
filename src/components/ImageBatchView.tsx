@@ -50,12 +50,19 @@ function bytesPerPixel(format: ImageFormat, q: number): number {
   }
 }
 
+const FIT_KEY = 'bqc.imgfit.v1';
+/** Por defecto se estira a la medida (sin franjas negras); se recuerda el encuadre que elija cada usuario. */
+const savedFit = (): ImageSettings['fit'] => {
+  const v = localStorage.getItem(FIT_KEY);
+  return v === 'contain' || v === 'contain-blur' || v === 'cover' || v === 'stretch' ? v : 'stretch';
+};
+
 const fromPreset = (p: Preset): ImageSettings => ({
   sizeMode: 'exact',
   width: p.width,
   height: p.height,
   percent: 50,
-  fit: p.fit,
+  fit: savedFit(),
   background: '#000000',
   noUpscale: false,
   format: p.imageFormat,
@@ -211,7 +218,7 @@ export function ImageBatchView() {
                   <input className="input font-mono" type="number" min={1} value={settings.height} onChange={(e) => set('height', Math.max(1, +e.target.value || 1))} aria-label="Alto" />
                 </div>
                 <Field label="Encuadre">
-                  <Segmented<FitMode> value={settings.fit} options={FIT_OPTIONS} onChange={(v) => set('fit', v)} />
+                  <Segmented<FitMode> value={settings.fit} options={FIT_OPTIONS} onChange={(v) => { localStorage.setItem(FIT_KEY, v); set('fit', v); }} />
                 </Field>
                 {settings.fit === 'contain' && (
                   <Field label="Color de fondo">
