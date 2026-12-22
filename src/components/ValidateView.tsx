@@ -7,6 +7,7 @@ import { readMediaInfo, isImageName, isVideoName, type MediaInfo } from '../core
 import { convertVideo, stripAudio } from '../core/convert';
 import { autoPreset, fixBitrate } from '../core/autoPreset';
 import { techQC, verifyFixed } from '../core/techQC';
+import { lumaMap, takeoverIssues, type LumaMap } from '../core/takeoverCheck';
 import { brandCheck, deliveryBrandIssues, deliverySuspects, readArtText, type Suspect } from '../core/brandCheck';
 import { FpsSelect, fpsChoiceIssue, targetFps } from './FpsSelect';
 import { isHeavyForDevice } from '../core/device';
@@ -34,6 +35,8 @@ interface Row {
   techError?: string;
   /** Texto leído del arte (OCR), para la alerta de marca. */
   ocr?: string;
+  /** Brillo por zonas (para la cuadrícula de los takeovers). */
+  lum?: LumaMap;
   ocrError?: string;
   /** Video pesado en un celular: se analiza solo si se pide. */
   techPending?: boolean;
@@ -121,6 +124,7 @@ export function ValidateView() {
     return [
       ...(checks.get(r.id)?.issues ?? []),
       ...deliveryBrandIssues(r.id, c ? suspectsByClient.get(c.id) ?? [] : [], c),
+      ...(r.info ? takeoverIssues(r.id, `${curName(r)} ${r.file.name}`, r.info.width, r.info.height, r.lum) : []),
       ...(r.tech ?? []).filter((i) => withAudio || i.category !== 'audio'),
       ...(r.info?.kind === 'video' ? fpsChoiceIssue(r.id, r.fixed?.fps ?? r.info.fps, fpsChoice, requiredFpsFor(c, curName(r))) : []),
     ];
@@ -141,7 +145,9 @@ export function ValidateView() {
         patch(id, { tech: res.issues, analyzing: skipOcr ? undefined : { p: 0.97, label: 'Leyendo textos del arte…' } });
         if (!skipOcr) {
           try {
-            patch(id, { ocr: await readArtText(file, info.kind, info.durationSec), ocrError: undefined, analyzing: undefined });
+            const frames: Blob[] = [];
+            const ocr = await readArtText(file, info.kind, info.durationSec, frames);
+            patch(id, { ocr, lum: await lumaMap(frames).catch(() => undefined), ocrError: undefined, analyzing: undefined });
           } catch (err) {
             patch(id, { ocrError: err instanceof Error ? err.message : String(err), analyzing: undefined });
           }

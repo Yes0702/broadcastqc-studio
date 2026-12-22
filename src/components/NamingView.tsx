@@ -3,6 +3,7 @@ import { Archive, ChevronDown, ChevronUp, Copy, FileSignature, Loader2, Trash2, 
 import type { QCIssue } from '../types';
 import { autoPreset, deliveryPreset, fixBitrate } from '../core/autoPreset';
 import { techQC, verifyFixed } from '../core/techQC';
+import { lumaMap, takeoverIssues, type LumaMap } from '../core/takeoverCheck';
 import { brandCheck, deliveryBrandIssues, deliverySuspects, readArtText, suspectText } from '../core/brandCheck';
 import { FpsSelect, fpsChoiceIssue, targetFps } from './FpsSelect';
 import { isHeavyForDevice } from '../core/device';
@@ -38,6 +39,8 @@ interface Row {
   techError?: string;
   /** Texto leído del arte (OCR), para la alerta de marca. */
   ocr?: string;
+  /** Brillo por zonas (para la cuadrícula de los takeovers). */
+  lum?: LumaMap;
   ocrError?: string;
   techPending?: boolean;
   fixing?: { p: number; label: string };
@@ -116,7 +119,9 @@ export function NamingView() {
         patch(id, { tech: res.issues, analyzing: skipOcr ? undefined : { p: 0.97, label: 'Leyendo textos del arte…' } });
         if (!skipOcr) {
           try {
-            patch(id, { ocr: await readArtText(file, info.kind, info.durationSec), ocrError: undefined, analyzing: undefined });
+            const frames: Blob[] = [];
+            const ocr = await readArtText(file, info.kind, info.durationSec, frames);
+            patch(id, { ocr, lum: await lumaMap(frames).catch(() => undefined), ocrError: undefined, analyzing: undefined });
           } catch (err) {
             patch(id, { ocrError: err instanceof Error ? err.message : String(err), analyzing: undefined });
           }
@@ -176,6 +181,7 @@ export function NamingView() {
     }
     if (r.info.error) res.push({ id: `er-${r.id}`, severity: 'warning', category: 'tecnico', title: 'Lectura parcial', detail: r.info.error });
     if (!brandHidden) res.push(...deliveryBrandIssues(r.id, suspects, client));
+    res.push(...takeoverIssues(r.id, `${name} ${r.screen} ${r.file.name}`, r.info.width, r.info.height, r.lum));
     // Revisión técnica: solo lo que no es informativo.
     // Sin audio en la descarga, los avisos de audio no aplican.
     res.push(...(r.tech ?? []).filter((i) => i.severity !== 'info' && (withAudio || i.category !== 'audio')));

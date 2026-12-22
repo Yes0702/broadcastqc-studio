@@ -56,7 +56,8 @@ function scaled(bmp: ImageBitmap, k: number): HTMLCanvasElement {
 }
 
 /** Texto legible del arte. En videos se leen dos cuadros (30 % y 70 % de la duración). */
-export async function readArtText(file: File, kind: 'image' | 'video', durationSec?: number): Promise<string> {
+/** `frames` recibe los cuadros leídos (sirven también para revisar la cuadrícula de los takeovers). */
+export async function readArtText(file: File, kind: 'image' | 'video', durationSec?: number, frames?: Blob[]): Promise<string> {
   const w = await getWorker();
   const imgs: Blob[] = [];
   if (kind === 'image') imgs.push(file);
@@ -64,6 +65,7 @@ export async function readArtText(file: File, kind: 'image' | 'video', durationS
     const d = durationSec && durationSec > 0 ? durationSec : 2;
     for (const t of [0.3, 0.7]) imgs.push(await extractFrame(file, Math.max(0, d * t)));
   }
+  frames?.push(...imgs);
   const out: string[] = [];
   for (const b of imgs) for (const c of await prepare(b)) out.push((await w.recognize(c)).data.text);
   return out.join('\n');
