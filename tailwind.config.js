@@ -5,6 +5,8 @@ export default {
     extend: {
       colors: {
         ink: { 950: '#090D16', 900: '#0F172A', 800: '#131C31', 700: '#1E293B' },
+        // Textos secundarios más legibles sobre el fondo oscuro (los grises de Tailwind quedaban opacos).
+        slate: { 400: '#B4C0D0', 500: '#9AA8BC', 600: '#8392A8' },
         accent: '#06B6D4',
         ok: '#10B981',
         warn: '#F59E0B',

@@ -56,7 +56,7 @@ export function FpsSelect({ value, onChange }: { value: string; onChange: (v: st
     <label className="flex flex-wrap items-center justify-between gap-2 py-1 text-sm text-slate-200">
       <span>
         Fotogramas de los videos
-        <span className="block text-[10px] text-slate-500">Predeterminado: 29.97 fps y los takeovers (de cualquier cliente) a 15 fps. Si eliges otros fps, salen así todos, también los takeovers.</span>
+        <span className="block text-[11px] text-slate-400">Predeterminado: 29.97 fps y los takeovers (de cualquier cliente) a 15 fps. Si eliges otros fps, salen así todos, también los takeovers.</span>
       </span>
       <select className="input !w-auto !py-1.5 text-sm" value={value} onChange={(e) => onChange(e.target.value)} aria-label="Fotogramas de los videos">
         {FPS_CHOICES.map((o) => (
