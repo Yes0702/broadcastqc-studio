@@ -8,9 +8,9 @@ import { AudioButton } from './AudioButton';
 import { takeoverHint, useSiteRows } from './Destinations';
 import { lumaMap, takeoverIssues, type LumaMap } from '../core/takeoverCheck';
 import { brandCheck, deliveryBrandIssues, deliverySuspects, readArtText, suspectText } from '../core/brandCheck';
-import { FpsSelect, fpsChoiceIssue, targetFps } from './FpsSelect';
+import { FpsSelect, fpsChoiceIssue, ruleFps, targetFps } from './FpsSelect';
 import { isHeavyForDevice } from '../core/device';
-import { buildName, cleanText, dateCode, findScreenInText, formatDateEs, markingText, matchFormats, namedFormats, norm, requiredFpsFor, splitExt, withinTolerance, type Client } from '../core/naming';
+import { isTakeover, buildName, cleanText, dateCode, findScreenInText, formatDateEs, markingText, matchFormats, namedFormats, norm, requiredFpsFor, splitExt, withinTolerance, type Client } from '../core/naming';
 import { readMediaInfo, isImageName, isVideoName, type MediaInfo } from '../core/mediaInfo';
 import { checkDelivery } from '../core/deliveryRules';
 import { convertVideo, stripAudio } from '../core/convert';
@@ -79,7 +79,7 @@ export function NamingView() {
   const [withAudio, setWithAudio] = useState(false);
   const siteRows = useSiteRows();
   /** Fotogramas con que salen los videos corregidos (29.97 por defecto). */
-  const [fpsChoice, setFpsChoice] = useState('29.97');
+  const [fpsChoice, setFpsChoice] = useState('auto');
   /** Alerta de otro cliente oculta (se vuelve a mostrar al cambiar de cliente). */
   const [brandHidden, setBrandHidden] = useState(false);
   const [fixingAll, setFixingAll] = useState(false);
@@ -169,7 +169,7 @@ export function NamingView() {
     const name = finalName(r);
     if (!name || !r.info) return [];
     const info = r.fixed ? { ...r.info, fps: r.fixed.fps, width: r.fixed.width, height: r.fixed.height } : r.info;
-    const res = checkDelivery(name, info, clients, tol).issues.filter((i) => i.title !== 'Nombre sugerido' && i.title !== 'Fecha de la pieza');
+    const res = checkDelivery(name, info, clients, tol).issues.filter((i) => i.title !== 'Nombre sugerido' && i.title !== 'Fecha de la pieza' && !/^Debe ir a [\d.]+ fps/.test(i.title));
     // Sin descripción el nombre queda incompleto: basta con un solo aviso.
     if (!campaign.trim()) res.splice(0, res.length, ...res.filter((i) => i.title !== 'Nombre fuera de la nomenclatura'));
     if (!campaign.trim()) res.unshift({ id: `nc-${r.id}`, severity: 'critical', category: 'nomenclatura', title: 'Falta la descripción', detail: 'Escribe la descripción de la campaña o pieza.' });
@@ -189,7 +189,7 @@ export function NamingView() {
     // Revisión técnica: solo lo que no es informativo.
     // Sin audio en la descarga, los avisos de audio no aplican.
     res.push(...(r.tech ?? []).filter((i) => i.severity !== 'info' && (withAudio || i.category !== 'audio')));
-    if (r.info.kind === 'video') res.push(...fpsChoiceIssue(r.id, r.fixed?.fps ?? r.info.fps, fpsChoice, requiredFpsFor(client, name)));
+    if (r.info.kind === 'video') res.push(...fpsChoiceIssue(r.id, r.fixed?.fps ?? r.info.fps, fpsChoice, ruleFps(fpsChoice, requiredFpsFor(client, name, r.info.width, r.info.height), isTakeover(name, r.info.width, r.info.height, tol, client?.code)), true));
     return res;
   };
 
@@ -279,7 +279,7 @@ export function NamingView() {
   const fixVideo = async (r: Row) => {
     if (!client || !r.info || r.info.kind !== 'video' || !r.markW || !r.markH) return;
     const name = finalName(r) ?? r.file.name;
-    const fps = requiredFpsFor(client, name);
+    const fps = ruleFps(fpsChoice, requiredFpsFor(client, name, r.markW, r.markH), isTakeover(name, r.markW, r.markH, tol, client.code));
     const preset = fixBitrate(deliveryPreset({ ...client, requiredFps: fps }, r.markW, r.markH, targetFps(fpsChoice, r.info.fps, fps)), r.info.probe?.totalBitrateKbps, withAudio && !!r.info.probe?.audio);
     patch(r.id, { fixing: { p: 0, label: 'Preparando…' } });
     try {

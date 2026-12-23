@@ -1,7 +1,7 @@
 import { clientKey, norm, type Client, type ClientFormat } from './naming';
 import NETWORK from './networkClients.json';
 import TAKEOVER_CLIENTS from './takeoverClients.json';
-import { TAKEOVER_FORMATS } from './takeovers';
+import { isRealScreenMeasure, TAKEOVER_FORMATS } from './takeovers';
 
 const KEY = 'bqc.clients.v1';
 const TOL_KEY = 'bqc.tolerance.v1';
@@ -186,12 +186,13 @@ function mergeNetwork(list: Partial<Client>[]): void {
  */
 function addNetworkTakeovers(list: Partial<Client>[]): boolean {
   let changed = false;
-  for (const [code, kinds] of Object.entries(TAKEOVER_CLIENTS as Record<string, string[]>)) {
+  for (const [code, kinds] of Object.entries(TAKEOVER_CLIENTS.menus as Record<string, string[]>)) {
     const c = findClient(list as Client[], code);
     if (!c) continue;
     const formats = c.formats ?? [];
     for (const t of TAKEOVER_FORMATS) {
       if (!t.kinds.some((k) => kinds.includes(k))) continue;
+      if (isRealScreenMeasure(code, t.width, t.height)) continue;
       if (formats.some((f) => f.name === t.name)) continue;
       const same = formats.find((f) => f.width === t.width && f.height === t.height);
       if (same) {
@@ -206,6 +207,31 @@ function addNetworkTakeovers(list: Partial<Client>[]): boolean {
       changed = true;
     }
     c.formats = formats;
+  }
+  return changed;
+}
+
+/** Deshace takeovers puestos de más (videowalls y LED no son menús de takeover): la medida vuelve a ser "ANCHOxALTO". */
+function undoWrongTakeovers(list: Partial<Client>[]): boolean {
+  const names = new Set(TAKEOVER_FORMATS.map((t) => t.name));
+  const menus = TAKEOVER_CLIENTS.menus as Record<string, string[]>;
+  let changed = false;
+  for (const c of list) {
+    if (!c.formats || c.code?.toUpperCase() === 'KFC') continue;
+    const code = Object.keys(menus).find((k) => findClient([c as Client], k));
+    const kinds = code ? menus[code] : [];
+    const keep = c.formats.filter((f) => {
+      const t = TAKEOVER_FORMATS.find((x) => x.name === f.name);
+      if (!t || !names.has(f.name)) return true;
+      if (t.kinds.some((k) => kinds.includes(k)) && !isRealScreenMeasure(c.code, t.width, t.height)) return true;
+      changed = true;
+      if (f.uses > 0) {
+        f.name = `${f.width}x${f.height}`;
+        return true;
+      }
+      return false;
+    });
+    c.formats = keep;
   }
   return changed;
 }
@@ -237,7 +263,7 @@ function toMeasuresOnly(c: Partial<Client> | undefined): boolean {
   return true;
 }
 
-const FIX_VERSION = 8;
+const FIX_VERSION = 9;
 
 /** Correcciones puntuales de datos de ejemplo ya guardados (solo si siguen con el valor viejo). */
 function applyFixes(list: Partial<Client>[]): boolean {
@@ -306,6 +332,8 @@ function applyFixes(list: Partial<Client>[]): boolean {
   if (done < 7 && addKfcTakeovers(byCode('KFC'))) changed = true;
   // 8: medidas de takeover para todo cliente con menús 2x1 … 8x1 (p. ej. ALPINA 3x1 HH → 3412x1920).
   if (done < 8 && addNetworkTakeovers(list)) changed = true;
+  // 9: los videowalls y LED (p. ej. Banco Falabella VW 2x1 3840x1080) no son menús de takeover.
+  if (done < 9 && undoWrongTakeovers(list)) changed = true;
   localStorage.setItem(FIX_KEY, String(FIX_VERSION));
   return changed;
 }

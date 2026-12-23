@@ -10,6 +10,7 @@ import {
   markingText,
   parseDateCode,
   parseName,
+  isTakeover,
   requiredFpsFor,
   splitExt,
   splitScreen,
@@ -99,10 +100,22 @@ export function checkDelivery(
   const issues: QCIssue[] = [];
   const parsed = parseName(filename);
   const folderInfo = parseFolder(folder);
-  const { ext } = splitExt(filename);
+  const { ext, base } = splitExt(filename.split('/').pop() ?? filename);
+  /** Nombre bien armado al que solo le falta la medida al final: AAMMDD_CLIENTE_DESCRIPCIÓN. */
+  const noMark = parsed ? null : /^(\d{6})_([^_]+)_(.+)$/.exec(base.trim());
 
   // ---------- Estructura ----------
-  if (!parsed) {
+  if (!parsed && noMark) {
+    issues.push(
+      issue({
+        severity: 'critical',
+        category: 'nomenclatura',
+        title: 'Falta la medida al final',
+        detail: `El nombre debe terminar con la medida entre paréntesis: _(ANCHOxALTO), o (HH) para 1920×1080 y (VV) para 1080×1920. Usa el nombre sugerido.`,
+        fixable: true,
+      }),
+    );
+  } else if (!parsed) {
     issues.push(
       issue({
         severity: 'critical',
@@ -117,7 +130,7 @@ export function checkDelivery(
   }
 
   // ---------- Fecha ----------
-  const dCode = parsed?.dateCode ?? folderInfo?.dateCode;
+  const dCode = parsed?.dateCode ?? noMark?.[1] ?? folderInfo?.dateCode;
   if (parsed) {
     if (!parsed.date) {
       issues.push(issue({ severity: 'critical', category: 'nomenclatura', title: 'Fecha inválida', detail: `"${parsed.dateCode}" no es una fecha AAMMDD válida (año, mes, día).`, fixable: true }));
@@ -136,7 +149,7 @@ export function checkDelivery(
   }
 
   // ---------- Cliente ----------
-  const code = parsed?.clientCode ?? folderInfo?.clientCode;
+  const code = parsed?.clientCode ?? noMark?.[2].trim().toUpperCase() ?? folderInfo?.clientCode;
   const client = code ? findClient(clients, code) : undefined;
   if (code && !client) {
     issues.push(issue({ severity: 'warning', category: 'nomenclatura', title: `Cliente "${code}" no registrado`, detail: 'Agrégalo en Clientes y pantallas para validar sus medidas y reglas (fps, duraciones).' }));
@@ -157,6 +170,10 @@ export function checkDelivery(
       campaign = folderInfo.campaign;
       screenName = cleanText(parsed.description.trim().slice(folderInfo.campaign.trim().length));
     }
+  } else if (noMark) {
+    const sp = splitScreen(noMark[3].trim(), formats);
+    campaign = sp.campaign || noMark[3].trim();
+    screenName = sp.screen?.name;
   } else {
     campaign = folderInfo?.campaign;
     screenName = findScreenInText(filename, formats)?.name;
@@ -199,24 +216,25 @@ export function checkDelivery(
   }
 
   // ---------- Reglas del cliente para video ----------
-  if (client && info.kind === 'video') {
-    const reqFps = requiredFpsFor(client, filename);
+  if (info.kind === 'video') {
+    const takeover = isTakeover(filename, info.width, info.height, tolerance, client?.code);
+    const reqFps = requiredFpsFor(client, filename, info.width, info.height);
     if (reqFps) {
       if (info.fps === undefined) {
-        issues.push(issue({ severity: 'warning', category: 'tecnico', title: 'No se pudieron verificar los fps', detail: `${client.code} exige ${reqFps} fps.` }));
+        issues.push(issue({ severity: 'warning', category: 'tecnico', title: 'No se pudieron verificar los fps', detail: `${takeover ? 'Los takeovers van' : `${client?.code} exige`} a ${reqFps} fps.` }));
       } else if (Math.abs(info.fps - reqFps) > 0.5) {
         issues.push(
           issue({
             severity: 'critical',
             category: 'tecnico',
             title: `Debe ir a ${reqFps} fps`,
-            detail: `El video tiene ${info.fps} fps y ${client.code} exige ${reqFps} fps${client.fpsOnlyTakeover ? ' en takeovers' : ''}${info.fps > reqFps ? ': más cuadros bajan el rendimiento del player' : ''}.`,
+            detail: `El video tiene ${info.fps} fps y ${takeover ? 'los takeovers van' : `${client?.code} exige`} a ${reqFps} fps${info.fps > reqFps ? ': más cuadros bajan el rendimiento del player' : ''}.`,
             fixable: true,
           }),
         );
       }
     }
-    if (client.durations.length && info.durationSec !== undefined) {
+    if (client?.durations.length && info.durationSec !== undefined) {
       const d = info.durationSec;
       const ok = client.durations.some((x) => Math.abs(x - d) <= 0.25);
       if (!ok) issues.push(issue({ severity: 'warning', category: 'contenido', title: 'Duración fuera de lo acordado', detail: `Dura ${d.toFixed(2)} s; ${client.code} usa ${client.durations.join(', ')} s.` }));

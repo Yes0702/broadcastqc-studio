@@ -4,6 +4,22 @@
  * del menú mide 1920x1080 o 1080x1920, pero el takeover llega en una sola pieza con estas medidas.
  */
 import type { Site } from './sites';
+import TAKEOVER_CLIENTS from './takeoverClients.json';
+
+const key = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+const SCREENS = new Map(Object.entries(TAKEOVER_CLIENTS.screens as Record<string, string[]>).map(([c, d]) => [key(c), d]));
+
+/**
+ * ¿El cliente tiene una pantalla real (videowall, LED…) con esa medida? Entonces un arte de esa medida es para
+ * esa pantalla y no un takeover (p. ej. los videowalls 2x1 de Banco Falabella de 3840x1080).
+ */
+export function isRealScreenMeasure(clientCode: string | undefined, width: number, height: number, tol = 5): boolean {
+  if (!clientCode) return false;
+  return (SCREENS.get(key(clientCode)) ?? []).some((d) => {
+    const [w, h] = d.split('x').map(Number);
+    return Math.abs(w - width) <= tol && Math.abs(h - height) <= tol;
+  });
+}
 
 export interface TakeoverFormat {
   name: string;
@@ -31,6 +47,13 @@ export function menuKind(displayName: string): string | undefined {
   return `${m[1]}${/\b(VV|VT|VERTICAL)\b/.test(up) && !/\bHH\b/.test(up) ? 'VV' : 'HH'}`;
 }
 
+/** Tipo de menú de una pantalla que es parte de un takeover: HH o VV suelta, sin ser videowall ni LED. */
+export function menuPart(s: Pick<Site, 'full' | 'width' | 'height'>): string | undefined {
+  if (/\bVW\b|VIDEO\s*WALL|\bLED\b/i.test(s.full.replace(/_/g, ' '))) return undefined;
+  const hhvv = (Math.abs(s.width - 1920) <= 5 && Math.abs(s.height - 1080) <= 5) || (Math.abs(s.width - 1080) <= 5 && Math.abs(s.height - 1920) <= 5);
+  return hhvv ? menuKind(s.full) : undefined;
+}
+
 export const kindLabel = (k: string) => `${k[0]}x1 ${k.slice(1)}`;
 
 /** Formatos de takeover con esa medida (dentro de la tolerancia). */
@@ -52,8 +75,8 @@ export function takeoverMatch(sites: Site[], width: number, height: number, tol:
   if (!formats.length) return undefined;
   const ok = new Set(formats.flatMap((f) => f.kinds));
   const hit = sites.filter((s) => {
-    const k = menuKind(s.full);
+    const k = menuPart(s);
     return k !== undefined && ok.has(k);
   });
-  return { formats, sites: hit, kinds: [...new Set(hit.map((s) => menuKind(s.full)!))].sort() };
+  return { formats, sites: hit, kinds: [...new Set(hit.map((s) => menuPart(s)!))].sort() };
 }

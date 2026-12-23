@@ -1,3 +1,4 @@
+import { isRealScreenMeasure, TAKEOVER_FORMATS } from './takeovers';
 /**
  * Nomenclatura de entregas:  AAMMDD_CLIENTE_DESCRIPCIÓN [PANTALLA]_(ANCHOxALTO).ext
  * Ejemplo real: 261218_BOSI_20% CON ADDI SOLO HOY SANTA FE_(1153x769).jpg
@@ -85,7 +86,21 @@ export function isMallClient(c: Pick<Client, 'code' | 'name' | 'isMall'> | undef
   return /^(CC|CIMENTO)\b/.test(norm(c.code)) || /\b(UNICENTRO|MALL|PLAZA|CENTRO COMERCIAL|NUESTRO ?BOGOTA)\b/.test(t);
 }
 
-export function requiredFpsFor(client: Pick<Client, 'requiredFps' | 'fpsOnlyTakeover'> | undefined, name: string): number | undefined {
+/** Todo takeover va a 15 fps, sea del cliente que sea. */
+export const TAKEOVER_FPS = 15;
+
+/** ¿Es takeover? Por el nombre (TAKEOVER, 2X1 … 9X1) o por una medida de arte de takeover (3412x1920, 3840x1080…). */
+export function isTakeover(name: string, width?: number, height?: number, tol = 5, clientCode?: string): boolean {
+  if (/TAKE\s*-?\s*OVER/i.test(name)) return true;
+  // Un videowall o una LED con esa medida es una pantalla, no un takeover.
+  if (width && height && isRealScreenMeasure(clientCode, width, height, tol)) return false;
+  if (/\bVW\b|VIDEO\s*WALL/i.test(name.replace(/_/g, ' '))) return false;
+  if (isTakeoverName(name)) return true;
+  return !!width && !!height && TAKEOVER_FORMATS.some((f) => Math.abs(f.width - width) <= tol && Math.abs(f.height - height) <= tol);
+}
+
+export function requiredFpsFor(client: Pick<Client, 'requiredFps' | 'fpsOnlyTakeover' | 'code'> | undefined, name: string, width?: number, height?: number): number | undefined {
+  if (isTakeover(name, width, height, 5, client?.code)) return TAKEOVER_FPS;
   if (!client?.requiredFps) return undefined;
   if (client.fpsOnlyTakeover && !isTakeoverName(name)) return undefined;
   return client.requiredFps;

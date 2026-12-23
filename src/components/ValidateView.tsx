@@ -12,12 +12,12 @@ import { AudioButton } from './AudioButton';
 import { Destinations, takeoverHint, useSiteRows } from './Destinations';
 import { lumaMap, takeoverIssues, type LumaMap } from '../core/takeoverCheck';
 import { brandCheck, deliveryBrandIssues, deliverySuspects, readArtText, type Suspect } from '../core/brandCheck';
-import { FpsSelect, fpsChoiceIssue, targetFps } from './FpsSelect';
+import { FpsSelect, fpsChoiceIssue, ruleFps, targetFps } from './FpsSelect';
 import { isHeavyForDevice } from '../core/device';
 import { prepareOutput, type OutputResult, type ValidationEntry } from '../core/deliveryExport';
 import { buildZip } from '../core/imageBatch';
 import { statusFromIssues } from '../core/qcRules';
-import { formatDateEs, requiredFpsFor } from '../core/naming';
+import { formatDateEs, isTakeover, requiredFpsFor } from '../core/naming';
 import { newClient } from '../core/clients';
 import { downloadBlob, formatBytes, uid } from '../core/format';
 import { STATUS_LABEL } from '../core/report';
@@ -81,7 +81,7 @@ export function ValidateView() {
   /** Por defecto los videos salen sin audio. */
   const [withAudio, setWithAudio] = useState(false);
   /** Fotogramas con que salen los videos corregidos (29.97 por defecto). */
-  const [fpsChoice, setFpsChoice] = useState('29.97');
+  const [fpsChoice, setFpsChoice] = useState('auto');
   const [fixingAll, setFixingAll] = useState(false);
   const thresholds = useStore((s) => s.thresholds);
   const queue = useRef<Promise<unknown>>(Promise.resolve());
@@ -123,14 +123,17 @@ export function ValidateView() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rows, checks, clients, tol]);
 
+  /** ¿Takeover con fps elegidos a mano? Entonces manda lo elegido, no los 15 fps. */
+  const tkManual = (r: Row) => fpsChoice !== 'auto' && !!r.info && isTakeover(curName(r), r.info.width, r.info.height, tol, clientOf(r)?.code);
+  const reqFps = (r: Row) => (r.info ? ruleFps(fpsChoice, requiredFpsFor(clientOf(r), curName(r), r.info.width, r.info.height), tkManual(r)) : undefined);
   const issuesOf = (r: Row): QCIssue[] => {
     const c = clientOf(r);
     return [
-      ...(checks.get(r.id)?.issues ?? []),
+      ...(checks.get(r.id)?.issues ?? []).filter((i) => !(tkManual(r) && /^Debe ir a [\d.]+ fps/.test(i.title))),
       ...deliveryBrandIssues(r.id, c ? suspectsByClient.get(c.id) ?? [] : [], c),
       ...(r.info ? takeoverIssues(r.id, `${curName(r)} ${r.file.name} ${takeoverHint(clientOf(r), siteRows, r.info.width, r.info.height, tol)}`, r.info.width, r.info.height, r.lum) : []),
       ...(r.tech ?? []).filter((i) => withAudio || i.category !== 'audio'),
-      ...(r.info?.kind === 'video' ? fpsChoiceIssue(r.id, r.fixed?.fps ?? r.info.fps, fpsChoice, requiredFpsFor(c, curName(r))) : []),
+      ...(r.info?.kind === 'video' ? fpsChoiceIssue(r.id, r.fixed?.fps ?? r.info.fps, fpsChoice, reqFps(r)) : []),
     ];
   };
   const statusOf = (r: Row): QCStatus => (r.loading || r.analyzing ? 'analyzing' : r.info ? statusFromIssues(issuesOf(r)) : 'error');
@@ -207,9 +210,8 @@ export function ValidateView() {
   /** Corrige el video: medida marcada, fps del cliente, H.264 8 bits y tasa de bits para pantallas; luego lo vuelve a revisar. */
   const fixVideo = async (r: Row) => {
     if (!r.info || r.info.kind !== 'video') return;
-    const c = checks.get(r.id);
     let preset = autoPreset(curName(r), clients, { width: r.info.width, height: r.info.height, fps: r.info.fps });
-    const req = requiredFpsFor(c?.client, curName(r));
+    const req = reqFps(r);
     preset.fps = targetFps(fpsChoice, r.info.fps, req);
     preset = fixBitrate(preset, r.info.probe?.totalBitrateKbps, withAudio && !!r.info.probe?.audio);
     patch(r.id, { fixing: { p: 0, label: 'Preparando…' } });

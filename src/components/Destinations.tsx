@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { ChevronDown, ChevronRight, MapPin } from 'lucide-react';
 import type { Client } from '../core/naming';
 import { loadSites, sitesFor, sitesWithMeasure, type Site } from '../core/sites';
-import { kindLabel, menuKind, takeoverFormatsOf, takeoverMatch } from '../core/takeovers';
+import { kindLabel, menuPart, takeoverFormatsOf, takeoverMatch } from '../core/takeovers';
 
 type Rows = Awaited<ReturnType<typeof loadSites>>;
 
@@ -88,7 +88,7 @@ export function Destinations({ client, width, height, tol, rows }: { client: Cli
               <ul className="mt-1 max-h-48 space-y-0.5 overflow-auto pl-5 text-slate-300">
                 {tk.sites.map((s) => (
                   <li key={s.id + s.full} title={s.full}>
-                    {s.label} <span className="text-sky-300/70">· menú {kindLabel(menuKind(s.full)!)}</span>
+                    {s.label} <span className="text-sky-300/70">· menú {kindLabel(menuPart(s)!)}</span>
                   </li>
                 ))}
               </ul>
