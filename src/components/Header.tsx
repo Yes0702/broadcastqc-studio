@@ -46,7 +46,7 @@ export function Header() {
             <h1 className="whitespace-nowrap text-[15px] font-bold tracking-tight text-white">
               Programación <span className="text-accent">Studio</span>
             </h1>
-            <p className="hidden text-[10px] uppercase tracking-[0.2em] text-slate-500 sm:block">Control de calidad · 100% local</p>
+            <p className="hidden text-[12px] font-semibold tracking-tight text-slate-300 sm:block">Control de calidad · 100% local</p>
           </div>
         </div>
 
