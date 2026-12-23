@@ -1,6 +1,7 @@
 import { Download, FlipHorizontal2, FlipVertical2, RotateCw, Target, Volume2, VolumeX, Wand2, XOctagon, Film, Trash2 } from 'lucide-react';
 import type { AudioMode, MediaItem, Preset, Rotation } from '../types';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
+import { loadEngineChoice, saveEngineChoice, webCodecsAvailable, type EngineChoice } from '../core/webcodecsConvert';
 import { StdReport } from './StdReport';
 import { addFiles, analyzeStandard, recheckAudio, clearItems, removeItem, cancelEngineWork, convertAll, convertItem, setConvertMode, setState, standardTarget, useEngine, useStore, type ConvertMode } from '../store';
 import { AudioButton } from './AudioButton';
@@ -34,6 +35,7 @@ export function ConvertView() {
   const speed = useStore((s) => s.convertSpeed);
   const manual = useStore((s) => s.convertManual);
   const mode = useStore((s) => s.convertMode);
+  const [engineChoice, setEngineChoice] = useState<EngineChoice>(loadEngineChoice);
   const tol = useStore((s) => s.tolerancePx);
   // Estándar: cada video se revisa apenas entra a la cola (uno a la vez).
   useEffect(() => {
@@ -82,6 +84,27 @@ export function ConvertView() {
               <>Todos los ajustes: medida, encuadre, fps, códec, tasa de bits, audio, rotar, voltear y recortar.</>
             )}
           </p>
+          <div className="mt-4 border-t border-white/5 pt-3">
+            <p className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-slate-400">Motor</p>
+            <Segmented<EngineChoice>
+              value={engineChoice}
+              options={[
+                { value: 'rapido', label: 'Rápido (chip de video)' },
+                { value: 'clasico', label: 'Clásico' },
+              ]}
+              onChange={(c) => {
+                saveEngineChoice(c);
+                setEngineChoice(c);
+              }}
+            />
+            <p className="mt-2 text-[11px] leading-relaxed text-slate-400">
+              {engineChoice === 'rapido'
+                ? webCodecsAvailable()
+                  ? 'Usa el chip de video del equipo (Chrome o Edge). Si una pieza no se puede así, se hace sola con el clásico.'
+                  : 'Este navegador no tiene el motor rápido: se usa el clásico (funciona igual, más lento).'
+                : 'El motor de siempre: más lento, pero sirve en cualquier navegador.'}
+            </p>
+          </div>
         </Card>
 
         {std && <AudioButton on={overrides.audioMode !== 'mute'} onChange={(on) => setOv({ audioMode: on ? 'keep' : 'mute' })} count={items.length} />}
@@ -269,6 +292,11 @@ export function ConvertView() {
                           </div>
                         )}
                         {std && <StdReport it={it} withAudio={withAudio} width={t.width} height={t.height} fps={t.fps} />}
+                        {it.output?.engine && (
+                          <p className={`mt-1 text-[10px] ${it.output.engine === 'rapido' ? 'text-emerald-300' : 'text-slate-400'}`}>
+                            {it.output.engine === 'rapido' ? '⚡ Convertido con el motor rápido' : `Convertido con el motor clásico${it.output.engineNote ? ` (${it.output.engineNote})` : ''}`}
+                          </p>
+                        )}
                         {it.error && !it.progressLabel && <p className="mt-1 line-clamp-2 text-[10px] text-red-300">{it.error}</p>}
                       </div>
                       {it.output ? (

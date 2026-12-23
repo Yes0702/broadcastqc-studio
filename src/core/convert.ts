@@ -3,6 +3,7 @@ import { engine } from './ffmpegEngine';
 import { safeBaseName } from './format';
 import { markingText } from './naming';
 import { stripAudioMp4 } from './mp4Strip';
+import { convertWebCodecs, fastSupports, loadEngineChoice } from './webcodecsConvert';
 import { parseProbe } from './probe';
 
 /** 29.97 → 30000/1001 (y 23.976, 59.94): la cadencia exacta de video, no 2997/100. */
@@ -206,7 +207,104 @@ export function outputName(file: File, preset: Preset): string {
 
 const MIME: Record<string, string> = { mp4: 'video/mp4', mov: 'video/quicktime', webm: 'video/webm' };
 
+/** Filtros de audio de la salida (mismos que en el motor clásico). */
+function audioFilters(job: ConvertJob): string[] {
+  const { options, qc } = job;
+  const p = options.preset;
+  const af: string[] = [];
+  if (options.audioMode === 'normalize') {
+    const I = qc?.audio?.integratedLufs;
+    const tp = qc?.audio?.truePeakDb;
+    if (I !== undefined && I > -60 && tp !== undefined) {
+      const gain = p.loudnessTarget - I;
+      af.push(`volume=${gain.toFixed(2)}dB`);
+      if (tp + gain > -1.5) af.push('alimiter=limit=0.84:level=false');
+    } else af.push(`loudnorm=I=${p.loudnessTarget}:TP=-1.5:LRA=11`);
+  }
+  if (options.volumeDb !== 0) af.push(`volume=${options.volumeDb}dB`);
+  af.push(`aresample=${p.audioSampleRate}`);
+  return af;
+}
+
+/**
+ * Audio para el motor rápido: recibe solo la pista de audio (m4a chico) o null si hay que poner silencio.
+ * Si ya sirve tal cual (AAC, sin cambios de volumen ni recorte), se copia sin tocar; si no, FFmpeg la prepara.
+ */
+export async function prepareAudioOnly(audioOnly: Blob | null, job: ConvertJob, trimStart: number, durOut: number, p: Preset): Promise<Blob | null> {
+  const a = job.probe?.audio;
+  const o = job.options;
+  const untouched = audioOnly && o.audioMode === 'keep' && o.volumeDb === 0 && trimStart === 0 && !(o.trimEnd && o.trimEnd > 0) && /aac/i.test(a?.codec ?? '') && (a?.sampleRate ?? 0) === p.audioSampleRate;
+  if (untouched) return audioOnly;
+  await engine.load();
+  return engine.run(async (ff) => {
+    const tag = Math.random().toString(36).slice(2, 8);
+    const out = `/aud_${tag}.m4a`;
+    const args = ['-hide_banner'];
+    if (audioOnly) {
+      await ff.writeFile(`/ain_${tag}.m4a`, new Uint8Array(await audioOnly.arrayBuffer()));
+      if (trimStart > 0) args.push('-ss', trimStart.toFixed(3));
+      args.push('-i', `/ain_${tag}.m4a`, '-t', durOut.toFixed(3), '-af', audioFilters(job).join(','));
+    } else {
+      args.push('-f', 'lavfi', '-i', `anullsrc=r=${p.audioSampleRate}:cl=stereo`, '-t', durOut.toFixed(3));
+    }
+    args.push('-vn', '-c:a', 'aac', '-b:a', `${p.audioBitrateKbps}k`, '-ar', String(p.audioSampleRate), '-ac', '2', '-y', out);
+    try {
+      const res = await engine.exec(ff, args);
+      if (res.code !== 0) throw new Error('No se pudo preparar el audio.');
+      return new Blob([(await engine.readAndDelete(ff, out)) as BlobPart], { type: 'audio/mp4' });
+    } finally {
+      if (audioOnly) await ff.deleteFile(`/ain_${tag}.m4a`).catch(() => undefined);
+    }
+  });
+}
+
+/** Franjas negras para el motor rápido (la detección sigue siendo con FFmpeg, solo cuadros clave). */
+async function cropFor(job: ConvertJob): Promise<ConvertOptions['crop']> {
+  await engine.load();
+  return engine.run(async (ff) => {
+    const input = await engine.mountInput(ff, job.file);
+    try {
+      return await detectCrop(ff, input.path, job.probe);
+    } finally {
+      await input.unmount();
+    }
+  });
+}
+
+export type EngineUsed = 'rapido' | 'clasico';
+/** Qué motor usó la última conversión y por qué no el rápido (para mostrarlo). */
+export const lastEngine: { used?: EngineUsed; reason?: string } = {};
+
 export async function convertVideo(
+  job: ConvertJob,
+  onProgress: (fraction: number, label: string) => void,
+): Promise<OutputFile> {
+  if (loadEngineChoice() === 'rapido') {
+    const why = fastSupports(job);
+    if (!why) {
+      try {
+        let crop = job.options.crop;
+        if (job.options.removeBars && !crop) {
+          onProgress(0, 'Buscando franjas negras…');
+          crop = await cropFor(job);
+        }
+        const blob = await convertWebCodecs(job, onProgress, crop);
+        lastEngine.used = 'rapido';
+        lastEngine.reason = undefined;
+        onProgress(1, 'Listo');
+        return { name: outputName(job.file, job.options.preset), blob, url: URL.createObjectURL(blob), engine: 'rapido' };
+      } catch (err) {
+        console.warn('[Motor rápido] No se pudo; se usa el clásico.', err);
+        lastEngine.reason = err instanceof Error ? err.message : String(err);
+      }
+    } else lastEngine.reason = why;
+  } else lastEngine.reason = 'Elegiste el motor clásico.';
+  lastEngine.used = 'clasico';
+  const res = await convertClassic(job, onProgress);
+  return { ...res, engine: 'clasico', engineNote: loadEngineChoice() === 'rapido' ? lastEngine.reason : undefined };
+}
+
+async function convertClassic(
   job: ConvertJob,
   onProgress: (fraction: number, label: string) => void,
 ): Promise<OutputFile> {

@@ -139,6 +139,9 @@ export interface OutputFile {
   name: string;
   blob: Blob;
   url: string;
+  /** Motor que hizo la conversión y, si fue el clásico estando elegido el rápido, por qué. */
+  engine?: 'rapido' | 'clasico';
+  engineNote?: string;
 }
 
 export interface MediaItem {
