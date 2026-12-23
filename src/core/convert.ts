@@ -1,6 +1,7 @@
 import type { ConvertOptions, MediaProbe, OutputFile, Preset, QCResult } from '../types';
 import { engine } from './ffmpegEngine';
 import { safeBaseName } from './format';
+import { markingText } from './naming';
 import { parseProbe } from './probe';
 
 /** 29.97 → 30000/1001 (y 23.976, 59.94): la cadencia exacta de video, no 2997/100. */
@@ -184,8 +185,22 @@ async function detectCrop(ff: Parameters<Parameters<typeof engine.run>[0]>[0], p
   return crop;
 }
 
+/**
+ * Nombre del video convertido: el mismo nombre del arte con la medida al final, como se programa:
+ * _(HH) para 1920x1080, _(VV) para 1080x1920 y _(1153x769) para las demás. Sin fps.
+ * Si el nombre ya traía una medida al final, se cambia por la de salida.
+ */
 export function outputName(file: File, preset: Preset): string {
-  return `${safeBaseName(file.name)}_${preset.width}x${preset.height}_${preset.fps}fps.${preset.container}`;
+  let base = file.name.replace(/\.[^.]+$/, '').replace(/[\\/:*?"<>|]+/g, ' ').trim();
+  // Quita una medida que ya venga al final (con o sin paréntesis) y el sufijo viejo _1920x1080_29.97fps.
+  for (let i = 0; i < 3; i++) {
+    base = base
+      .replace(/[_\s-]*\d+(?:\.\d+)?\s*fps\s*$/i, '')
+      .replace(/[_\s-]*\(\s*(?:\d{2,5}\s*[xX×]\s*\d{2,5}|HH|VV)\s*\)\s*$/i, '')
+      .replace(/[_\s-]+(?:\d{2,5}\s*[xX×]\s*\d{2,5}|HH|VV)\s*$/i, '');
+  }
+  const mark = markingText(preset.width, preset.height, true, 0);
+  return `${base || safeBaseName(file.name) || 'video'}_(${mark}).${preset.container}`;
 }
 
 const MIME: Record<string, string> = { mp4: 'video/mp4', mov: 'video/quicktime', webm: 'video/webm' };
