@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import JSZip from 'jszip';
 import { Archive, ClipboardCheck, Copy, Download, Loader2, Pencil, RotateCcw, Save, ScanSearch, ShieldCheck, Trash2, UserPlus, Wand2 } from 'lucide-react';
 import type { QCIssue, QCStatus } from '../types';
@@ -47,6 +47,8 @@ interface Row {
   ocrError?: string;
   /** Video pesado en un celular: se analiza solo si se pide. */
   techPending?: boolean;
+  /** Se revisó sin medir el audio (salía sin audio). */
+  audioSkipped?: boolean;
   fixing?: { p: number; label: string };
   /** Nombre corregido a mano por el programador. */
   rename?: string;
@@ -86,6 +88,8 @@ export function ValidateView() {
   const [filter, setFilter] = useState<'all' | 'problems'>('all');
   /** Por defecto los videos salen sin audio. */
   const [withAudio, setWithAudio] = useState(false);
+  const audioRef = useRef(withAudio);
+  audioRef.current = withAudio;
   /** Fotogramas con que salen los videos corregidos (29.97 por defecto). */
   const [fpsChoice, setFpsChoice] = useState('auto');
   const [fixingAll, setFixingAll] = useState(false);
@@ -162,8 +166,9 @@ export function ValidateView() {
     queue.current = queue.current.then(async () => {
       try {
         const preset = autoPreset('', clients, { width: info.width, height: info.height, fps: info.fps });
-        const res = await techQC(file, info.kind, preset, thresholds, (p, label) => patch(id, { analyzing: { p, label } }), info.probe);
-        patch(id, { tech: res.issues, analyzing: skipOcr ? undefined : { p: 0.97, label: 'Leyendo textos del arte…' } });
+        const skipAudio = info.kind === 'video' && !audioRef.current && !!info.probe?.audio;
+        const res = await techQC(file, info.kind, preset, thresholds, (p, label) => patch(id, { analyzing: { p, label } }), info.probe, skipAudio);
+        patch(id, { tech: res.issues, audioSkipped: skipAudio, analyzing: skipOcr ? undefined : { p: 0.97, label: 'Leyendo textos del arte…' } });
         if (!skipOcr) {
           try {
             const frames: Blob[] = [];
@@ -178,6 +183,16 @@ export function ValidateView() {
       }
     });
   };
+
+  // Si cambian a "con audio", se mide el audio de los que se revisaron sin él (solo lo técnico, sin volver a leer textos).
+  useEffect(() => {
+    if (!withAudio) return;
+    for (const r of rows) if (r.audioSkipped && r.info && !r.analyzing) {
+      patch(r.id, { audioSkipped: false });
+      analyze(r.id, r.file, r.info, true, true);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [withAudio]);
 
   const addFiles = async (files: File[]) => {
     const expanded: { file: File; folder?: string }[] = [];

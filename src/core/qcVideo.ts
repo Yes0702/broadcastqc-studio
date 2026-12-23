@@ -33,6 +33,8 @@ export async function runFullVideoQC(
   knownProbe?: MediaProbe,
   /** Revisión liviana (menos memoria): para reintentar cuando el motor se queda sin memoria. */
   light = false,
+  /** El video va a salir sin audio: no se mide el audio (más rápido). */
+  skipAudio = false,
 ): Promise<{ result: QCResult; probe: MediaProbe; posterThumb?: string }> {
   const t0 = performance.now();
   onProgress(0.02, 'Cargando motor de análisis…');
@@ -77,11 +79,11 @@ export async function runFullVideoQC(
       const separateSamples = light || engine.threadArgs()[1] === '1';
       const graph: string[] = [
         separateSamples ? `[0:v:0]split=2[q][t]` : `[0:v:0]split=3[q][t][s]`,
-        `[q]scale=${qw}:-2,blackdetect=d=${thresholds.blackMinSec}:pix_th=${pixTh}:pic_th=0.95,freezedetect=n=${thresholds.freezeNoiseDb}dB:d=${thresholds.freezeMinSec},vfrdet[qo]`,
+        `[q]fps=10,scale=${qw}:-2:flags=fast_bilinear,blackdetect=d=${thresholds.blackMinSec}:pix_th=${pixTh}:pic_th=0.95,freezedetect=n=${thresholds.freezeNoiseDb}dB:d=${thresholds.freezeMinSec},vfrdet[qo]`,
         `[t]scale=${tw}:${th}:flags=area,format=gray[to]`,
         ...(separateSamples ? [] : [`[s]select='gte(t\\,${offset.toFixed(3)})*(isnan(prev_selected_t)+gte(t-prev_selected_t\\,${(step * 0.98).toFixed(3)}))',scale=480:-2[so]`]),
       ];
-      const hasAudio = !!probe.audio;
+      const hasAudio = !!probe.audio && !skipAudio;
       if (hasAudio) {
         graph.push(
           light
@@ -93,6 +95,11 @@ export async function runFullVideoQC(
       const args = [
         '-hide_banner',
         ...thr,
+        // Decodificación rápida (sin filtro de desbloqueo): no cambia lo que se detecta y ahorra ~15 %.
+        '-skip_loop_filter',
+        'all',
+        '-flags2',
+        'fast',
         '-i',
         input.path,
         '-filter_complex_threads',

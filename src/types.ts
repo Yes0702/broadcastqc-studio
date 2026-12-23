@@ -172,6 +172,8 @@ export interface StdCheck {
   bars?: { top: number; bottom: number; left: number; right: number };
   barsChoice?: 'remove' | 'keep';
   error?: string;
+  /** Se revisó sin medir el audio (salía sin audio). */
+  audioSkipped?: boolean;
 }
 
 export interface ConvertOptions {

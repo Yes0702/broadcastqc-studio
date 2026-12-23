@@ -415,7 +415,8 @@ export function analyzeStandard(id: string): void {
     try {
       patchStd(id, { state: 'analyzing', p: 0.02, label: 'Leyendo el video…' });
       const preset = await standardFor(it);
-      const res = await techQC(it.file, 'video', preset, state.thresholds, (p, label) => patchStd(id, { p: p * 0.9, label }), it.probe);
+      const skipAudio = state.convertOverrides.audioMode === 'mute';
+      const res = await techQC(it.file, 'video', preset, state.thresholds, (p, label) => patchStd(id, { p: p * 0.9, label }), it.probe, skipAudio);
       if (res.probe) patchItem(id, { probe: res.probe });
       patchStd(id, { p: 0.93, label: 'Buscando franjas negras…' });
       const d = res.probe?.durationSec ?? it.durationSec ?? 2;
@@ -424,11 +425,23 @@ export function analyzeStandard(id: string): void {
       const lum = await lumaMap(frames.filter((f) => f.size)).catch(() => undefined);
       const barsIssues = blackBarsIssues(id, it.file.name, preset.width, preset.height, lum, 'video');
       const bars = barsIssues.length ? blackBars(lum, preset.width, preset.height) : undefined;
-      patchStd(id, { state: 'done', p: 1, label: undefined, issues: [...res.issues, ...barsIssues], bars });
+      patchStd(id, { state: 'done', p: 1, label: undefined, issues: [...res.issues, ...barsIssues], bars, audioSkipped: skipAudio && !!res.probe?.audio });
     } catch (err) {
       patchStd(id, { state: 'error', label: undefined, error: err instanceof Error ? err.message : String(err) });
     }
   });
+}
+
+/** Al pasar a "con audio": se vuelven a revisar los que se revisaron sin medir el audio (se conserva la elección de franjas). */
+export function recheckAudio(): void {
+  for (const it of state.items) {
+    if (it.std?.state === 'done' && it.std.audioSkipped) {
+      const barsChoice = it.std.barsChoice;
+      patchItem(it.id, { std: undefined });
+      analyzeStandard(it.id);
+      if (barsChoice) patchStd(it.id, { barsChoice });
+    }
+  }
 }
 
 export function setBarsChoice(id: string, c: 'remove' | 'keep'): void {

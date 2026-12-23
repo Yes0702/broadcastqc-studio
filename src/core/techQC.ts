@@ -16,6 +16,7 @@ export async function techQC(
   thresholds: QCThresholds,
   onProgress: (p: number, label: string) => void,
   probe?: MediaProbe,
+  skipAudio = false,
 ): Promise<{ issues: QCIssue[]; probe?: MediaProbe }> {
   if (kind === 'image') {
     onProgress(0.3, 'Revisando la imagen…');
@@ -23,7 +24,7 @@ export async function techQC(
     return { issues: evaluateImage(preset.width, preset.height, file.size, { ...stats, lumaStd: stats.lumaStd ?? 20 }, preset) };
   }
   try {
-    const { result, probe: p } = await runFullVideoQC(file, preset, thresholds, onProgress, probe);
+    const { result, probe: p } = await runFullVideoQC(file, preset, thresholds, onProgress, probe, false, skipAudio);
     return { issues: result.issues, probe: p };
   } catch (err) {
     if (!isWasmCrash(err)) throw err;
@@ -33,7 +34,7 @@ export async function techQC(
   engine.terminate();
   onProgress(0.05, 'Reintentando con una revisión más liviana…');
   try {
-    const { result, probe: p } = await runFullVideoQC(file, preset, thresholds, onProgress, probe, true);
+    const { result, probe: p } = await runFullVideoQC(file, preset, thresholds, onProgress, probe, true, skipAudio);
     return {
       issues: [
         ...result.issues,

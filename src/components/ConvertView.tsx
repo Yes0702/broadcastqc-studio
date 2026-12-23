@@ -2,7 +2,7 @@ import { Download, FlipHorizontal2, FlipVertical2, RotateCw, Target, Volume2, Vo
 import type { AudioMode, MediaItem, Preset, Rotation } from '../types';
 import { useEffect } from 'react';
 import { StdReport } from './StdReport';
-import { addFiles, analyzeStandard, clearItems, removeItem, cancelEngineWork, convertAll, convertItem, setConvertMode, setState, standardTarget, useEngine, useStore, type ConvertMode } from '../store';
+import { addFiles, analyzeStandard, recheckAudio, clearItems, removeItem, cancelEngineWork, convertAll, convertItem, setConvertMode, setState, standardTarget, useEngine, useStore, type ConvertMode } from '../store';
 import { AudioButton } from './AudioButton';
 import { applyManual, autoPreset, type ManualSettings } from '../core/autoPreset';
 import { OutputSettings } from './OutputSettings';
@@ -40,6 +40,9 @@ export function ConvertView() {
     if (mode !== 'estandar') return;
     for (const it of items) if (!it.std) analyzeStandard(it.id);
   }, [mode, items]);
+  useEffect(() => {
+    if (mode === 'estandar' && overrides.audioMode !== 'mute') recheckAudio();
+  }, [mode, overrides.audioMode]);
   const std = mode === 'estandar';
   const withAudio = overrides.audioMode !== 'mute';
   const eng = useEngine();
