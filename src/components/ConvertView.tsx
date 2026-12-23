@@ -1,7 +1,8 @@
 import { Download, FlipHorizontal2, FlipVertical2, RotateCw, Target, Volume2, VolumeX, Wand2, XOctagon, Film } from 'lucide-react';
 import type { AudioMode, MediaItem, Preset, Rotation } from '../types';
 import { addFiles, cancelEngineWork, convertAll, convertItem, setState, useEngine, useStore } from '../store';
-import { autoPreset } from '../core/autoPreset';
+import { applyManual, autoPreset, type ManualSettings } from '../core/autoPreset';
+import { OutputSettings } from './OutputSettings';
 import type { Client } from '../core/naming';
 import { estimateOutputBytes, type EncodeSpeed } from '../core/convert';
 import { downloadBlob, formatBytes, formatTime } from '../core/format';
@@ -9,8 +10,8 @@ import { DropZone } from './DropZone';
 import { Card, Empty, Field, ProgressBar, Segmented, StatusIcon } from './ui';
 
 /** Objetivo de conversión de cada video: su medida marcada, los fps del cliente y la tasa de bits para pantallas. */
-const targetOf = (it: MediaItem, clients: Client[]): Preset =>
-  it.preset ?? autoPreset(it.file.name, clients, { width: it.width ?? it.probe?.video?.width, height: it.height ?? it.probe?.video?.height, fps: it.probe?.video?.fps });
+const targetOf = (it: MediaItem, clients: Client[], manual: ManualSettings): Preset =>
+  applyManual(it.preset ?? autoPreset(it.file.name, clients, { width: it.width ?? it.probe?.video?.width, height: it.height ?? it.probe?.video?.height, fps: it.probe?.video?.fps }), manual);
 
 export function ConvertView() {
   const allItems = useStore((s) => s.items);
@@ -18,6 +19,7 @@ export function ConvertView() {
   const clients = useStore((s) => s.clients);
   const overrides = useStore((s) => s.convertOverrides);
   const speed = useStore((s) => s.convertSpeed);
+  const manual = useStore((s) => s.convertManual);
   const eng = useEngine();
 
   const setOv = (patch: Partial<typeof overrides>) => setState((s) => ({ convertOverrides: { ...s.convertOverrides, ...patch } }));
@@ -26,7 +28,7 @@ export function ConvertView() {
   const totalOut = items.reduce((a, i) => {
     const d = i.probe?.durationSec ?? i.durationSec;
     const eff = overrides.trimEnd && overrides.trimEnd > (overrides.trimStart ?? 0) ? overrides.trimEnd - (overrides.trimStart ?? 0) : d;
-    return a + (estimateOutputBytes(targetOf(i, clients), eff, overrides.audioMode !== 'mute') ?? 0);
+    return a + (estimateOutputBytes(targetOf(i, clients, manual), eff, overrides.audioMode !== 'mute') ?? 0);
   }, 0);
   const busy = items.some((i) => !!i.progressLabel);
 
@@ -35,9 +37,11 @@ export function ConvertView() {
       <div className="space-y-4">
         <Card title="Objetivo automático" icon={<Target className="h-4 w-4 text-accent" />}>
           <p className="text-[12px] leading-relaxed text-slate-300">
-            No hay que elegir perfil. Cada video se convierte a la <strong>medida marcada en su nombre</strong> (p. ej. <span className="font-mono">_(HH)</span> = 1920×1080), a los <strong>fps del cliente</strong> si los exige (KFC a 15) o a los suyos, en H.264 con la <strong>tasa de bits justa para pantallas</strong>. Si el nombre no sigue la nomenclatura, se conserva su medida.
+            Por defecto no hay que elegir nada. Cada video se convierte a la <strong>medida marcada en su nombre</strong> (p. ej. <span className="font-mono">_(HH)</span> = 1920×1080), a los <strong>fps del cliente</strong> si los exige (KFC a 15) o a los suyos, en H.264 con la <strong>tasa de bits justa para pantallas</strong>. Si el nombre no sigue la nomenclatura, se conserva su medida. Si necesitas otra cosa, cámbiala en <strong>Ajustes de salida</strong>.
           </p>
         </Card>
+
+        <OutputSettings />
 
         <Card title="Herramientas rápidas" icon={<Wand2 className="h-4 w-4 text-accent" />}>
           <div className="space-y-4">
@@ -138,7 +142,7 @@ export function ConvertView() {
               </div>
               <div className="space-y-2">
                 {items.map((it) => {
-                  const t = targetOf(it, clients);
+                  const t = targetOf(it, clients, manual);
                   const est = estimateOutputBytes(t, it.probe?.durationSec ?? it.durationSec, overrides.audioMode !== 'mute');
                   return (
                     <div key={it.id} className="flex items-center gap-3 rounded-xl border border-white/[0.06] bg-ink-950/40 p-2.5">
@@ -153,7 +157,7 @@ export function ConvertView() {
                           {it.output && <span className="text-emerald-300"> · real {formatBytes(it.output.blob.size)}</span>}
                         </p>
                         <p className="font-mono text-[10px] text-cyan-200">
-                          → {t.width}×{t.height} · {t.fps} fps{t.fpsRequired ? ' (cliente)' : ''} · {(t.videoBitrateKbps / 1000).toFixed(1)} Mbps
+                          → {t.width}×{t.height} · {t.fps} fps{t.fpsRequired ? ' (cliente)' : ''} · {(t.videoBitrateKbps / 1000).toFixed(1)} Mbps{t.rateControl === 'cbr' ? ' CBR' : ''} · {t.videoCodec === 'h265' ? 'H.265' : t.videoCodec === 'vp8' ? 'VP8' : `H.264 ${t.h264Profile}`} · {t.container.toUpperCase()}
                         </p>
                         {it.progressLabel && (
                           <div className="mt-1">

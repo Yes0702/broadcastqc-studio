@@ -134,7 +134,7 @@ export function buildConvertArgs(inputPath: string, outputPath: string, job: Con
       args.push('-b:v', `${kb}k`, '-minrate', `${kb}k`, '-maxrate', `${kb}k`, '-bufsize', `${kb}k`, '-x264-params', 'nal-hrd=cbr:force-cfr=1');
     } else {
       // Con tope (pantallas): búfer igual al tope para que el promedio no lo pase.
-      if (p.maxrateKbps) args.push('-b:v', `${Math.round(p.maxrateKbps * 0.93)}k`, '-maxrate', `${p.maxrateKbps}k`, '-bufsize', `${p.maxrateKbps}k`);
+      if (p.maxrateKbps) args.push('-b:v', `${Math.round(Math.min(kb, p.maxrateKbps * 0.93))}k`, '-maxrate', `${p.maxrateKbps}k`, '-bufsize', `${p.maxrateKbps}k`);
       else args.push('-b:v', `${kb}k`, '-maxrate', `${Math.round(kb * 1.5)}k`, '-bufsize', `${kb * 2}k`);
     }
   } else if (p.videoCodec === 'h265') {

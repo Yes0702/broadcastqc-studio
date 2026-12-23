@@ -13,7 +13,7 @@ import type { ReportOptions } from './core/report';
 import type { Client } from './core/naming';
 import { learn } from './core/naming';
 import { findClient, loadClients, loadTolerance, saveClients, saveTolerance } from './core/clients';
-import { autoPreset } from './core/autoPreset';
+import { applyManual, autoPreset, type ManualSettings } from './core/autoPreset';
 import { readMediaInfo } from './core/mediaInfo';
 
 export type Tab = 'naming' | 'validate' | 'convert' | 'images' | 'clients';
@@ -46,6 +46,8 @@ export interface AppState {
   /** Copia de trabajo del preset para el panel de conversión (no altera el preset guardado). */
   convertPreset?: Preset;
   convertOverrides: Omit<ConvertOptions, 'preset'>;
+  /** Ajustes manuales de Convertir (lo vacío queda automático). */
+  convertManual: ManualSettings;
 }
 
 const VIDEO_EXT = ['mp4', 'mov', 'm4v', 'webm', 'mkv', 'avi', 'wmv', 'mpg', 'mpeg', 'ts', 'mts', 'm2ts', 'mxf', 'flv', '3gp'];
@@ -62,6 +64,7 @@ export function kindOf(file: File): 'video' | 'image' | null {
 
 const REPORT_KEY = 'bqc.report.v1';
 const ROLE_KEY = 'bqc.role.v1';
+const MANUAL_KEY = 'bqc.convman.v1';
 const initialRole: Role = localStorage.getItem(ROLE_KEY) === 'programador' ? 'programador' : 'ejecutivo';
 const ACTIVE_KEY = 'bqc.activePreset.v1';
 
@@ -86,6 +89,13 @@ let state: AppState = {
   toasts: [],
   convertSpeed: 'veryfast',
   convertOverrides: { rotation: 0, flipH: false, flipV: false, volumeDb: 0, audioMode: 'mute' },
+  convertManual: (() => {
+    try {
+      return JSON.parse(localStorage.getItem(MANUAL_KEY) ?? '{}') as ManualSettings;
+    } catch {
+      return {};
+    }
+  })(),
 };
 
 const listeners = new Set<() => void>();
@@ -357,7 +367,7 @@ export async function convertItem(id: string): Promise<void> {
   if (!it || it.kind !== 'video') return;
   patchItem(id, { progress: 0, progressLabel: 'En cola para convertir…', error: undefined });
   try {
-    const preset = state.convertPreset ?? (await presetFor(it));
+    const preset = applyManual(state.convertPreset ?? (await presetFor(it)), state.convertManual);
     if (it.output) URL.revokeObjectURL(it.output.url);
     const out = await convertVideo(
       { file: it.file, probe: it.probe, qc: it.qc, options: { ...state.convertOverrides, preset }, speed: state.convertSpeed },
@@ -370,6 +380,12 @@ export async function convertItem(id: string): Promise<void> {
     patchItem(id, { error: msg, progressLabel: undefined });
     toast(`Error convirtiendo "${it.file.name}": ${msg}`, 'error');
   }
+}
+
+export function setConvertManual(m: ManualSettings): void {
+  const clean = Object.fromEntries(Object.entries(m).filter(([, v]) => v !== undefined)) as ManualSettings;
+  localStorage.setItem(MANUAL_KEY, JSON.stringify(clean));
+  setState({ convertManual: clean });
 }
 
 export async function convertAll(): Promise<void> {

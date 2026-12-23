@@ -66,3 +66,19 @@ export function autoPreset(fileName: string, clients: Client[], own: { width?: n
   const h = own.height || 1080;
   return screenPreset(`propia-${w}x${h}`, `Medida de la pieza ${w}×${h}`, w, h, own.fps && own.fps > 0 ? Math.round(own.fps * 100) / 100 : 30);
 }
+
+/** Ajustes manuales de Convertir: lo que no se toca queda en automático (medida del nombre, fps del cliente, 5000 kbps…). */
+export type ManualSettings = Partial<
+  Pick<Preset, 'width' | 'height' | 'fit' | 'fps' | 'container' | 'videoCodec' | 'h264Profile' | 'rateControl' | 'videoBitrateKbps' | 'maxrateKbps' | 'audioBitrateKbps' | 'audioSampleRate' | 'loudnessTarget'>
+>;
+
+export function applyManual(preset: Preset, m: ManualSettings): Preset {
+  const out: Preset = { ...preset };
+  for (const [k, v] of Object.entries(m) as [keyof ManualSettings, unknown][]) if (v !== undefined && v !== null && v !== '') (out as unknown as Record<string, unknown>)[k] = v;
+  // Si se cambia la tasa de bits y no el tope, el tope la sigue (VBR nunca por encima de lo pedido).
+  if (m.videoBitrateKbps && !m.maxrateKbps) out.maxrateKbps = m.videoBitrateKbps;
+  if (out.container === 'webm') out.videoCodec = 'vp8';
+  else if (out.videoCodec === 'vp8') out.videoCodec = 'h264';
+  if (m.fps) out.fpsRequired = false;
+  return out;
+}
