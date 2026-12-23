@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ChevronDown, ChevronRight, MapPin } from 'lucide-react';
 import type { Client } from '../core/naming';
-import { loadSites, sitesFor, sitesWithMeasure, type Site } from '../core/sites';
+import { loadSites, NO_CLIENT, rowHasMeasure, sitesFor, sitesWithMeasure, type Site } from '../core/sites';
 import { kindLabel, menuPart, takeoverFormatsOf, takeoverMatch } from '../core/takeovers';
 
 type Rows = Awaited<ReturnType<typeof loadSites>>;
@@ -19,7 +19,6 @@ export function useSiteRows(): Rows | null {
   return rows;
 }
 
-const near = (a: number, b: number, tol: number) => Math.abs(a - b) <= tol;
 
 /**
  * Si el arte no trae "3x1"/"5x1"… en el nombre pero su medida es de takeover y el cliente tiene un solo
@@ -45,7 +44,7 @@ export function Destinations({ client, width, height, tol, rows }: { client: Cli
   const others = useMemo(() => {
     if (!rows || mine.length || takeoverFormatsOf(width, height, tol).length) return [];
     const count = new Map<string, number>();
-    for (const r of rows) if (near(r[2], width, tol) && near(r[3], height, tol)) count.set(r[0], (count.get(r[0]) ?? 0) + 1);
+    for (const r of rows) if (rowHasMeasure(r, width, height, tol)) count.set(r[0] === NO_CLIENT ? 'sin cliente (pruebas, showroom, eventos)' : r[0], (count.get(r[0] === NO_CLIENT ? 'sin cliente (pruebas, showroom, eventos)' : r[0]) ?? 0) + 1);
     return [...count].sort((a, b) => b[1] - a[1]);
   }, [rows, mine.length, width, height, tol]);
   if (!rows || !width || !height) return null;

@@ -36,6 +36,7 @@ function SitesTable({ sites }: { sites: Site[] }) {
               </td>
               <td className="whitespace-nowrap px-2 py-1 font-mono">
                 {x.width}×{x.height}
+                {x.alts.length > 0 && <span className="block font-sans text-[9px] text-sky-300/80" title="El nombre del display trae más de una medida (física y de contenido): el arte puede venir en cualquiera">también {x.alts.map((a) => `${a.width}×${a.height}`).join(', ')}</span>}
                 {x.assumed && <span className="block font-sans text-[9px] text-amber-300/80" title="Sin medida en el nombre ni en sus artes: se toma como HH">{x.height > x.width ? 'VV' : 'HH'} asumido</span>}
                 {x.fromArts && <span className="block font-sans text-[9px] text-sky-300/80" title="El nombre del display no trae la medida: se tomó de los artes que tiene programados">según sus artes</span>}
               </td>
@@ -78,7 +79,7 @@ function FormatsEditor({ client, onChange }: { client: Client; onChange: (f: Cli
     setH('');
   };
   const sorted = [...client.formats].sort((a, b) => a.name.localeCompare(b.name));
-  const orphans = sites.filter((x) => !client.formats.some((f) => Math.abs(x.width - f.width) <= tol && Math.abs(x.height - f.height) <= tol));
+  const orphans = sites.filter((x) => !client.formats.some((f) => sitesWithMeasure([x], f.width, f.height, tol).length));
   const assumedAll = sites.filter((x) => x.assumed).length;
   const fromArtsAll = sites.filter((x) => x.fromArts).length;
   return (

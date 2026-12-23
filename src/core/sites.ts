@@ -5,8 +5,14 @@
  */
 import type { Client } from './naming';
 
-/** [cliente, nombre en Broadsign, ancho, alto, país, ciudad, ID del display, origen de la medida (0 nombre, 1 asumida, 2 artes), local, frames] */
-type Row = [string, string, number, number, string, string, string, number, string, string];
+/**
+ * [cliente, nombre en Broadsign, ancho, alto, país, ciudad, ID del display, origen de la medida (0 nombre, 1 asumida, 2 artes), local, frames,
+ *  otras medidas del nombre ("1536x384|…": p. ej. la del contenido en "LED 2816x192 (1536x384)")]
+ * Cliente "SIN CLIENTE": pruebas, showroom y eventos sin cliente; están para que ningún display quede por fuera.
+ */
+type Row = [string, string, number, number, string, string, string, number, string, string, string?];
+
+export const NO_CLIENT = 'SIN CLIENTE';
 
 export interface Site {
   /** Nombre completo del display en Broadsign. */
@@ -26,7 +32,18 @@ export interface Site {
   /** Sin medida en el nombre del display: se tomó de los artes que tiene programados. */
   fromArts: boolean;
   frames: string;
+  /** Otras medidas que trae el nombre (física y de contenido): el arte puede venir en cualquiera. */
+  alts: { width: number; height: number }[];
 }
+
+const parseAlts = (s: string | undefined) =>
+  (s ?? '')
+    .split('|')
+    .filter(Boolean)
+    .map((d) => {
+      const [width, height] = d.split('x').map(Number);
+      return { width, height };
+    });
 
 let cache: Promise<Row[]> | null = null;
 export function loadSites(): Promise<Row[]> {
@@ -56,17 +73,17 @@ export function sitesFor(client: Pick<Client, 'code' | 'name'>, rows: Row[]): Si
     return keys.some((k) => t === k || (k.length >= 5 && t.startsWith(k)) || (t.length >= 5 && k.startsWith(t)));
   };
   const out: Site[] = [];
-  for (const [cli, full, width, height, country, city, id, assumed, site, frames] of rows) {
-    if (!hit(cli)) continue;
+  for (const [cli, full, width, height, country, city, id, assumed, site, frames, alts] of rows) {
+    if (cli === NO_CLIENT || !hit(cli)) continue;
     const label = [country, city, site].filter(Boolean).join(' · ');
-    out.push({ full, site: site || full, label, width, height, country, city, id, assumed: assumed === 1, fromArts: assumed === 2, frames });
+    out.push({ full, site: site || full, label, width, height, country, city, id, assumed: assumed === 1, fromArts: assumed === 2, frames, alts: parseAlts(alts) });
   }
   // Centros comerciales sin pantallas propias: las del Circuito Enmedio que están en ese centro ("ENM_BOG_CC_TITAN PLAZA_…").
   if (!out.length) {
     const mall = keys.map((k) => k.replace(/^(CC|CENTROCOMERCIAL)/, '')).filter((k) => k.length >= 4);
-    for (const [cli, full, width, height, country, city, id, assumed, site, frames] of rows) {
+    for (const [cli, full, width, height, country, city, id, assumed, site, frames, alts] of rows) {
       if (cli !== 'CIRCUITO ENMEDIO' || !full.split('_').some((p) => mall.includes(key(p)))) continue;
-      out.push({ full, site, label: [country, city, site].filter(Boolean).join(' · '), width, height, country, city, id, assumed: assumed === 1, fromArts: assumed === 2, frames });
+      out.push({ full, site, label: [country, city, site].filter(Boolean).join(' · '), width, height, country, city, id, assumed: assumed === 1, fromArts: assumed === 2, frames, alts: parseAlts(alts) });
     }
   }
   return out.sort((a, b) => a.label.localeCompare(b.label));
@@ -74,5 +91,12 @@ export function sitesFor(client: Pick<Client, 'code' | 'name'>, rows: Row[]): Si
 
 /** Sitios con esa medida (dentro de la tolerancia). */
 export function sitesWithMeasure(sites: Site[], w: number, h: number, tol: number): Site[] {
-  return sites.filter((s) => Math.abs(s.width - w) <= tol && Math.abs(s.height - h) <= tol);
+  const near = (a: { width: number; height: number }) => Math.abs(a.width - w) <= tol && Math.abs(a.height - h) <= tol;
+  return sites.filter((s) => near(s) || s.alts.some(near));
+}
+
+/** ¿La fila del loop tiene esa medida (la principal u otra del nombre)? */
+export function rowHasMeasure(r: Row, w: number, h: number, tol: number): boolean {
+  const near = (a: number, b: number) => Math.abs(a - w) <= tol && Math.abs(b - h) <= tol;
+  return near(r[2], r[3]) || parseAlts(r[10]).some((a) => near(a.width, a.height));
 }
