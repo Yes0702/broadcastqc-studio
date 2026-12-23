@@ -180,9 +180,8 @@ export function blackBarsIssues(id: string, name: string, width: number, height:
     bars.left && `a la izquierda (~${bars.left} px)`,
     bars.right && `a la derecha (~${bars.right} px)`,
   ].filter(Boolean);
-  const fix = kind === 'video'
-    ? `"Corregir video" las recorta y lleva el contenido a la medida completa ${width}×${height}.`
-    : 'Pide el arte sin franjas, o recórtalo y llévalo a la medida en Imágenes en lote (Estirar).';
+  const fix = 'Se pregunta en la pieza si quitarlas: al quitarlas, el contenido queda estirado.';
+  void kind;
   return [
     {
       id: `bars-${id}`,
@@ -190,7 +189,7 @@ export function blackBarsIssues(id: string, name: string, width: number, height:
       category: 'video',
       title: 'Franjas negras',
       detail: `El contenido no llena la pantalla: hay franja negra ${where.join(', ')}. Si no es parte del diseño, se verá con bordes negros en la pantalla. ${fix}`,
-      fixable: kind === 'video',
+      fixable: false,
     },
   ];
 }

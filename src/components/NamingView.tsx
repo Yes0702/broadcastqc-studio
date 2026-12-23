@@ -6,6 +6,8 @@ import { techQC, verifyFixed } from '../core/techQC';
 import { friendlyReadError } from '../core/fileSnapshot';
 import { AudioButton } from './AudioButton';
 import { takeoverHint, useSiteRows } from './Destinations';
+import { BarsAsk } from './BarsAsk';
+import { removeImageBars } from '../core/imageBars';
 import { blackBars, blackBarsIssues, lumaMap, takeoverIssues, type LumaMap } from '../core/takeoverCheck';
 import { brandCheck, deliveryBrandIssues, deliverySuspects, readArtText, suspectText } from '../core/brandCheck';
 import { FpsSelect, fpsChoiceIssue, ruleFps, targetFps } from './FpsSelect';
@@ -44,6 +46,8 @@ interface Row {
   ocr?: string;
   /** Brillo por zonas (para la cuadrícula de los takeovers). */
   lum?: LumaMap;
+  /** Franjas negras: quitarlas (el contenido se estira) o dejarlas. Sin elegir, se pregunta. */
+  barsChoice?: 'remove' | 'keep';
   ocrError?: string;
   techPending?: boolean;
   fixing?: { p: number; label: string };
@@ -185,7 +189,7 @@ export function NamingView() {
     }
     if (r.info.error) res.push({ id: `er-${r.id}`, severity: 'warning', category: 'tecnico', title: 'Lectura parcial', detail: r.info.error });
     if (!brandHidden) res.push(...deliveryBrandIssues(r.id, suspects, client));
-    if (!r.fixed) res.push(...blackBarsIssues(r.id, `${name} ${r.screen} ${r.file.name} ${takeoverHint(client, siteRows, r.info.width, r.info.height, tol)}`, r.info.width, r.info.height, r.lum, r.info.kind));
+    if (!r.barsChoice) res.push(...blackBarsIssues(r.id, `${name} ${r.screen} ${r.file.name} ${takeoverHint(client, siteRows, r.info.width, r.info.height, tol)}`, r.info.width, r.info.height, r.lum, r.info.kind));
     res.push(...takeoverIssues(r.id, `${name} ${r.screen} ${r.file.name} ${takeoverHint(client, siteRows, r.info.width, r.info.height, tol)}`, r.info.width, r.info.height, r.lum));
     // Revisión técnica: solo lo que no es informativo.
     // Sin audio en la descarga, los avisos de audio no aplican.
@@ -208,7 +212,8 @@ export function NamingView() {
   };
 
   const prepare = async (r: Row, name: string) => {
-    const blob: Blob = r.fixed?.blob ?? r.file;
+    let blob: Blob = r.fixed?.blob ?? r.file;
+    if (r.info?.kind === 'image' && r.barsChoice === 'remove') blob = (await removeImageBars(blob, r.file.type)).blob;
     const marked = r.markW && r.markH ? { width: r.markW, height: r.markH } : undefined;
     let out = await prepareOutput(blob, name, r.fixed ? { ...r.info!, width: r.fixed.width, height: r.fixed.height } : r.info!, marked, tol, adjust);
     const hasAudio = r.fixed ? r.fixed.audio : r.info?.probe ? !!r.info.probe.audio : true;
@@ -276,6 +281,13 @@ export function NamingView() {
     }
   };
 
+  /** Franjas negras del arte (no en takeovers), para preguntar si se quitan. */
+  const barsOf = (r: Row) => (r.info && blackBarsIssues(r.id, `${finalName(r) ?? ''} ${r.screen} ${r.file.name} ${takeoverHint(client, siteRows, r.info.width, r.info.height, tol)}`, r.info.width, r.info.height, r.lum, r.info.kind).length ? blackBars(r.lum, r.info.width, r.info.height) : undefined);
+  const chooseBars = (r: Row, c: 'remove' | 'keep') => {
+    const next = { ...r, barsChoice: c, fixed: undefined, out: undefined };
+    setRows((p) => p.map((x) => (x.id === r.id ? { ...x, barsChoice: c, fixed: undefined, out: undefined } : x)));
+    if (r.info?.kind === 'video' && (c === 'remove' || r.fixed) && r.markW && r.markH) void fixVideo(next);
+  };
   /** Corrige el video: medida marcada, fps del cliente, H.264 8 bits y tasa de bits para pantallas; luego lo vuelve a revisar. */
   const fixVideo = async (r: Row) => {
     if (!client || !r.info || r.info.kind !== 'video' || !r.markW || !r.markH) return;
@@ -285,7 +297,7 @@ export function NamingView() {
     patch(r.id, { fixing: { p: 0, label: 'Preparando…' } });
     try {
       const out = await convertVideo(
-        { file: r.file, probe: r.info.probe, options: { preset, rotation: 0, flipH: false, flipV: false, volumeDb: 0, audioMode: withAudio ? 'keep' : 'mute', removeBars: !!blackBars(r.lum, r.info.width, r.info.height) }, speed: 'superfast' },
+        { file: r.file, probe: r.info.probe, options: { preset, rotation: 0, flipH: false, flipV: false, volumeDb: 0, audioMode: withAudio ? 'keep' : 'mute', removeBars: r.barsChoice === 'remove' }, speed: 'superfast' },
         (p, label) => patch(r.id, { fixing: { p, label } }),
       );
       URL.revokeObjectURL(out.url);
@@ -550,6 +562,7 @@ export function NamingView() {
                         <ProgressBar value={r.analyzing.p} label={`Calidad: ${r.analyzing.label}`} />
                       </div>
                     )}
+                    {r.info && barsOf(r) && <BarsAsk bars={barsOf(r)!} width={r.info.width} height={r.info.height} choice={r.barsChoice} busy={!!r.fixing} onChoose={(c) => chooseBars(r, c)} />}
                     {r.techError && <p className="mt-1 text-[11px] text-red-300">No se pudo revisar la calidad: {r.techError}</p>}
                     {r.techPending && <p className="mt-1 text-[11px] text-amber-300">Video pesado para el celular: toca “Analizar” o revísalo en un PC.</p>}
                     {r.tech && !r.analyzing && (

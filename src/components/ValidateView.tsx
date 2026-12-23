@@ -10,6 +10,8 @@ import { techQC, verifyFixed } from '../core/techQC';
 import { friendlyReadError } from '../core/fileSnapshot';
 import { AudioButton } from './AudioButton';
 import { Destinations, takeoverHint, useSiteRows } from './Destinations';
+import { BarsAsk } from './BarsAsk';
+import { removeImageBars } from '../core/imageBars';
 import { blackBars, blackBarsIssues, lumaMap, takeoverIssues, type LumaMap } from '../core/takeoverCheck';
 import { brandCheck, deliveryBrandIssues, deliverySuspects, readArtText, type Suspect } from '../core/brandCheck';
 import { FpsSelect, fpsChoiceIssue, ruleFps, targetFps } from './FpsSelect';
@@ -40,6 +42,8 @@ interface Row {
   ocr?: string;
   /** Brillo por zonas (para la cuadrícula de los takeovers). */
   lum?: LumaMap;
+  /** Franjas negras: quitarlas (el contenido se estira) o dejarlas. Sin elegir, se pregunta. */
+  barsChoice?: 'remove' | 'keep';
   ocrError?: string;
   /** Video pesado en un celular: se analiza solo si se pide. */
   techPending?: boolean;
@@ -126,12 +130,19 @@ export function ValidateView() {
   /** ¿Takeover con fps elegidos a mano? Entonces manda lo elegido, no los 15 fps. */
   const tkManual = (r: Row) => fpsChoice !== 'auto' && !!r.info && isTakeover(curName(r), r.info.width, r.info.height, tol, clientOf(r)?.code);
   const reqFps = (r: Row) => (r.info ? ruleFps(fpsChoice, requiredFpsFor(clientOf(r), curName(r), r.info.width, r.info.height), tkManual(r)) : undefined);
+  /** Franjas negras del arte (no en takeovers), para preguntar si se quitan. */
+  const barsOf = (r: Row) => (r.info && blackBarsIssues(r.id, `${curName(r)} ${r.file.name} ${takeoverHint(clientOf(r), siteRows, r.info.width, r.info.height, tol)}`, r.info.width, r.info.height, r.lum, r.info.kind).length ? blackBars(r.lum, r.info.width, r.info.height) : undefined);
+  const chooseBars = (r: Row, c: 'remove' | 'keep') => {
+    const next = { ...r, barsChoice: c, fixed: undefined, out: undefined };
+    patch(r.id, { barsChoice: c, fixed: undefined, out: undefined });
+    if (r.info?.kind === 'video' && (c === 'remove' || r.fixed)) void fixVideo(next);
+  };
   const issuesOf = (r: Row): QCIssue[] => {
     const c = clientOf(r);
     return [
       ...(checks.get(r.id)?.issues ?? []).filter((i) => !(tkManual(r) && /^Debe ir a [\d.]+ fps/.test(i.title))),
       ...deliveryBrandIssues(r.id, c ? suspectsByClient.get(c.id) ?? [] : [], c),
-      ...(r.info && !r.fixed ? blackBarsIssues(r.id, `${curName(r)} ${r.file.name} ${takeoverHint(clientOf(r), siteRows, r.info.width, r.info.height, tol)}`, r.info.width, r.info.height, r.lum, r.info.kind) : []),
+      ...(r.info && !r.barsChoice ? blackBarsIssues(r.id, `${curName(r)} ${r.file.name} ${takeoverHint(clientOf(r), siteRows, r.info.width, r.info.height, tol)}`, r.info.width, r.info.height, r.lum, r.info.kind) : []),
       ...(r.info ? takeoverIssues(r.id, `${curName(r)} ${r.file.name} ${takeoverHint(clientOf(r), siteRows, r.info.width, r.info.height, tol)}`, r.info.width, r.info.height, r.lum) : []),
       ...(r.tech ?? []).filter((i) => withAudio || i.category !== 'audio'),
       ...(r.info?.kind === 'video' ? fpsChoiceIssue(r.id, r.fixed?.fps ?? r.info.fps, fpsChoice, reqFps(r)) : []),
@@ -218,7 +229,7 @@ export function ValidateView() {
     patch(r.id, { fixing: { p: 0, label: 'Preparando…' } });
     try {
       const out = await convertVideo(
-        { file: r.file, probe: r.info.probe, options: { preset, rotation: 0, flipH: false, flipV: false, volumeDb: 0, audioMode: withAudio ? 'keep' : 'mute', removeBars: !!blackBars(r.lum, r.info.width, r.info.height) }, speed: 'superfast' },
+        { file: r.file, probe: r.info.probe, options: { preset, rotation: 0, flipH: false, flipV: false, volumeDb: 0, audioMode: withAudio ? 'keep' : 'mute', removeBars: r.barsChoice === 'remove' }, speed: 'superfast' },
         (p, label) => patch(r.id, { fixing: { p, label } }),
       );
       URL.revokeObjectURL(out.url);
@@ -241,7 +252,8 @@ export function ValidateView() {
   /** Prepara una pieza para entregar: nombre final + medida ajustada y verificada. */
   const prepare = async (r: Row) => {
     const c = checks.get(r.id);
-    const blob: Blob = r.fixed?.blob ?? r.file;
+    let blob: Blob = r.fixed?.blob ?? r.file;
+    if (r.info?.kind === 'image' && r.barsChoice === 'remove') blob = (await removeImageBars(blob, r.file.type)).blob;
     const name = outName(r);
     let out: OutputResult = r.info ? await prepareOutput(blob, name, r.fixed ? { ...r.info, width: r.fixed.width, height: r.fixed.height } : r.info, c?.parsed?.marked, tol, exactSize) : { blob, outW: 0, outH: 0, adjusted: false, exact: false, note: 'Sin lectura' };
     const hasAudio = r.fixed ? r.fixed.audio : r.info?.probe ? !!r.info.probe.audio : true;
@@ -526,6 +538,7 @@ export function ValidateView() {
                       </div>
                     )}
                     {r.info && <Destinations client={clientOf(r)} width={r.fixed?.width ?? r.info.width} height={r.fixed?.height ?? r.info.height} tol={tol} rows={siteRows} />}
+                    {r.info && barsOf(r) && <BarsAsk bars={barsOf(r)!} width={r.info.width} height={r.info.height} choice={r.barsChoice} busy={!!r.fixing} onChoose={(c) => chooseBars(r, c)} />}
                     {r.techError && <p className="mt-1 text-[11px] text-red-300">No se pudo revisar la calidad: {r.techError}</p>}
                     {r.techPending && <p className="mt-1 text-[11px] text-amber-300">Video pesado para el celular: toca “Analizar calidad” o revísalo en un PC.</p>}
                     {r.editing && (
