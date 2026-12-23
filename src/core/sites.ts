@@ -61,8 +61,6 @@ const key = (s: string) =>
 /** Nombres con que algunos clientes aparecen en Broadsign. */
 const ALIASES: Record<string, string[]> = {
   FUNDACIONUNIVERSITARIAMARIACANO: ['FUMC'],
-  // Crystal es la empresa de Baby Fresh, Punto Blanco y GEF: cada display está en su marca, Crystal ve las tres.
-  CRYSTAL: ['BABYFRESH', 'PUNTOBLANCO', 'GEF'],
 };
 
 /** Pantallas del cliente según Broadsign (cada display ya viene asignado a su cliente). */

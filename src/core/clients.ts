@@ -245,7 +245,7 @@ function initialClients(): Client[] {
 }
 
 /** Sube este número al agregar clientes de ejemplo nuevos: se suman una sola vez a quien ya tenía la lista guardada. */
-const SEED_VERSION = 10;
+const SEED_VERSION = 11;
 const SEED_KEY = 'bqc.clients.seed';
 const FIX_KEY = 'bqc.clients.fix';
 
@@ -354,7 +354,8 @@ export function loadClients(): Client[] {
       // 8: loop del 22 dic 2026 (medidas de los displays sin marcación tomadas de sus artes).
       // 9: barrido de los dos loops: medidas de 2 cifras (696x87), con * (1152*768), dobles (física y contenido) y pantallas de prueba con cliente.
       // 10: parrilla de Crystal: las pantallas de Baby Fresh, Punto Blanco y GEF quedan en su marca (antes en CRYSTAL).
-      if (seedDone < 10) mergeNetwork(list);
+      // 11: displays FHD = 1920x1080 y nombres que terminan en HH.
+      if (seedDone < 11) mergeNetwork(list);
       localStorage.setItem(SEED_KEY, String(SEED_VERSION));
       localStorage.setItem(KEY, JSON.stringify(list));
     }
