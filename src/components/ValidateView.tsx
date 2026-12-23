@@ -53,6 +53,8 @@ interface Row {
   editing?: boolean;
   /** Resultado de la última descarga (medida verificada del archivo final). */
   out?: OutputResult;
+  /** Con qué ajustes se preparó `out` (si no cambian, el ZIP lo reutiliza). */
+  outKey?: string;
 }
 
 const curName = (r: Row) => r.rename ?? r.file.name;
@@ -252,13 +254,15 @@ export function ValidateView() {
   /** Prepara una pieza para entregar: nombre final + medida ajustada y verificada. */
   const prepare = async (r: Row) => {
     const c = checks.get(r.id);
+    const name = outName(r);
+    const key = [name, withAudio, exactSize, tol, r.barsChoice ?? '', r.fixed ? r.fixed.blob.size : 0].join('|');
+    if (r.out && r.outKey === key) return { name, out: r.out };
     let blob: Blob = r.fixed?.blob ?? r.file;
     if (r.info?.kind === 'image' && r.barsChoice === 'remove') blob = (await removeImageBars(blob, r.file.type)).blob;
-    const name = outName(r);
     let out: OutputResult = r.info ? await prepareOutput(blob, name, r.fixed ? { ...r.info, width: r.fixed.width, height: r.fixed.height } : r.info, c?.parsed?.marked, tol, exactSize) : { blob, outW: 0, outH: 0, adjusted: false, exact: false, note: 'Sin lectura' };
     const hasAudio = r.fixed ? r.fixed.audio : r.info?.probe ? !!r.info.probe.audio : true;
     if (r.info?.kind === 'video' && !withAudio && hasAudio) out = { ...out, blob: await stripAudio(out.blob, name), note: `${out.note} Sin audio.` };
-    patch(r.id, { out });
+    patch(r.id, { out, outKey: key });
     return { name, out };
   };
 

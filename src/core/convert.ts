@@ -2,6 +2,7 @@ import type { ConvertOptions, MediaProbe, OutputFile, Preset, QCResult } from '.
 import { engine } from './ffmpegEngine';
 import { safeBaseName } from './format';
 import { markingText } from './naming';
+import { stripAudioMp4 } from './mp4Strip';
 import { parseProbe } from './probe';
 
 /** 29.97 → 30000/1001 (y 23.976, 59.94): la cadencia exacta de video, no 2997/100. */
@@ -320,6 +321,11 @@ export async function convertForClientFps(
  */
 export async function stripAudio(file: Blob, name: string): Promise<Blob> {
   const ext = (/\.([a-z0-9]{1,5})$/i.exec(name)?.[1] ?? 'mp4').toLowerCase();
+  // MP4/MOV: se quita la pista de audio del índice, sin pasar por FFmpeg (instantáneo).
+  if (/^(mp4|mov|m4v)$/.test(ext)) {
+    const fast = await stripAudioMp4(file);
+    if (fast) return fast.blob;
+  }
   const input = file instanceof File ? file : new File([file], `input.${ext}`, { type: file.type });
   return engine.run(async (ff) => {
     const { path, unmount } = await engine.mountInput(ff, input);

@@ -1,4 +1,4 @@
-import JSZip from 'jszip';
+import { fastZip } from './fastZip';
 import type { ImageFormat } from '../types';
 import { imageConcurrency, supportsOffscreenCanvas } from './device';
 import { processImage, type ImageProcessResult, type ImageSettings } from './imageProcess';
@@ -114,10 +114,6 @@ export async function buildZip(
   files: { name: string; blob: Blob }[],
   onProgress: (pct: number) => void,
 ): Promise<Blob> {
-  const zip = new JSZip();
-  for (const f of files) {
-    // Los formatos de imagen ya están comprimidos: STORE es más rápido y usa menos memoria.
-    zip.file(f.name, f.blob, { binary: true, compression: 'STORE' });
-  }
-  return zip.generateAsync({ type: 'blob', streamFiles: true, compression: 'STORE' }, (meta) => onProgress(meta.percent));
+  // Videos e imágenes ya vienen comprimidos: se guardan tal cual (STORE), sin copiarlos en memoria.
+  return fastZip(files, onProgress);
 }
