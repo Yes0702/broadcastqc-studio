@@ -263,7 +263,19 @@ function toMeasuresOnly(c: Partial<Client> | undefined): boolean {
   return true;
 }
 
-const FIX_VERSION = 10;
+const FIX_VERSION = 11;
+
+/** Cliente mal escrito → cliente correcto. */
+const DUPLICATES: Record<string, string> = {
+  'BERSLER ESTACION CENTRAL 2': 'BRESLER',
+  TROPIBURGER: 'TROPIBURGUER',
+  DAVIENDA: 'DAVIVIENDA',
+  'BOG COLSUBSIDIO': 'COLSUBSIDIO',
+  'CC NUESTRO BOGOTA': 'NUESTROBOGOTA',
+  'EL GRAN POLLO': 'GRAN POLLO',
+  'SAN FRANCISCO PLAZA DEL NORTE': 'SAN FRANCISCO PLAZA NORTE',
+  SINERGIACONSTRUCTORA: 'SINERGIA CONSTRUCTORES',
+};
 
 /** Correcciones puntuales de datos de ejemplo ya guardados (solo si siguen con el valor viejo). */
 function applyFixes(list: Partial<Client>[]): boolean {
@@ -334,11 +346,22 @@ function applyFixes(list: Partial<Client>[]): boolean {
   if (done < 8 && addNetworkTakeovers(list)) changed = true;
   // 9: los videowalls y LED (p. ej. Banco Falabella VW 2x1 3840x1080) no son menús de takeover.
   if (done < 9 && undoWrongTakeovers(list)) changed = true;
-  // 10: "Bersler Estacion Central 2" es un display de BRESLER mal escrito en Broadsign: no es otro cliente.
-  if (done < 10) {
-    const i = list.findIndex((c) => c.code?.toUpperCase() === 'BERSLER ESTACION CENTRAL 2' && (c.formats ?? []).every((f) => (f.uses ?? 0) <= 1));
-    if (i >= 0) {
-      list.splice(i, 1);
+  // 10–11: clientes duplicados por nombres mal escritos en Broadsign: se unen (medidas sumadas) en el correcto.
+  if (done < 11) {
+    for (const [bad, good] of Object.entries(DUPLICATES)) {
+      const i = list.findIndex((c) => c.code?.toUpperCase() === bad);
+      if (i < 0) continue;
+      const from = list[i];
+      const to = byCode(good);
+      if (to) {
+        const formats = to.formats ?? [];
+        for (const f of from.formats ?? []) if (!formats.some((g) => g.width === f.width && g.height === f.height)) formats.push(f);
+        to.formats = formats;
+        to.countries = [...new Set([...(to.countries ?? []), ...(from.countries ?? [])])];
+        list.splice(i, 1);
+      } else {
+        from.code = good;
+      }
       changed = true;
     }
   }
@@ -429,7 +452,10 @@ export function clientsStartingWith(list: Client[], code: string): Client[] {
 }
 
 export function findClient(list: Client[], code: string): Client | undefined {
-  const c = code.trim().toUpperCase();
+  const raw = code.trim().toUpperCase();
+  // Un arte con el nombre mal escrito ("TROPIBURGER") encuentra al cliente correcto.
+  const c = DUPLICATES[raw] ?? raw;
+  if (c !== raw) code = c;
   const n = norm(code);
   // El código (JV) o el nombre comercial (JUAN VALDEZ) identifican al cliente.
   const k = clientKey(code);
