@@ -212,6 +212,7 @@ export async function convertWebCodecs(job: ConvertJob, onProgress: (fraction: n
   const times = function* () {
     for (let k = 0; k < n; k++) yield trimStart + (k + 0.5) / fps;
   };
+  let lastProg = 0;
   const videoFeed = async () => {
     let k = 0;
     for await (const s of sink.samplesAtTimestamps(times())) {
@@ -223,7 +224,7 @@ export async function convertWebCodecs(job: ConvertJob, onProgress: (fraction: n
         await vsrc.add(s, { keyFrame: k % Math.round(fps * 2) === 0 });
         s.close();
         k++;
-        if (k % 10 === 0) onProgress(Math.min(0.98, 0.03 + (k / n) * 0.95), `Convirtiendo (chip de video)… ${Math.round((k / n) * 100)}%`);
+        if (performance.now() - lastProg > 330 && (lastProg = performance.now())) onProgress(Math.min(0.98, 0.03 + (k / n) * 0.95), `Convirtiendo (chip de video)… ${Math.round((k / n) * 100)}%`);
         continue;
       }
       if (s) {
@@ -249,7 +250,7 @@ export async function convertWebCodecs(job: ConvertJob, onProgress: (fraction: n
       await vsrc.add(frame, { keyFrame: k % Math.round(fps * 2) === 0 });
       frame.close();
       k++;
-      if (k % 10 === 0) onProgress(Math.min(0.98, 0.03 + (k / n) * 0.95), `Convirtiendo (chip de video)… ${Math.round((k / n) * 100)}%`);
+      if (performance.now() - lastProg > 330 && (lastProg = performance.now())) onProgress(Math.min(0.98, 0.03 + (k / n) * 0.95), `Convirtiendo (chip de video)… ${Math.round((k / n) * 100)}%`);
     }
     vsrc.close();
   };

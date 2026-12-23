@@ -111,7 +111,22 @@ export function requiredFpsFor(client: Pick<Client, 'requiredFps' | 'fpsOnlyTake
   return client.requiredFps;
 }
 
+// Las mismas cadenas (nombres de clientes) se normalizan miles de veces por pantalla: se guardan.
+const normCache = new Map<string, string>();
+const keyCache = new Map<string, string>();
+const remember = (m: Map<string, string>, k: string, v: string) => {
+  if (m.size > 20000) m.clear();
+  m.set(k, v);
+  return v;
+};
+
 export function norm(s: string): string {
+  const hit = normCache.get(s);
+  if (hit !== undefined) return hit;
+  return remember(normCache, s, normRaw(s));
+}
+
+function normRaw(s: string): string {
   return s
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
@@ -123,6 +138,12 @@ export function norm(s: string): string {
 
 /** Clave flexible para reconocer un cliente escrito de varias formas: "Droguerías Colsubsidio" = "DrogueriaColsubsidio". */
 export function clientKey(s: string): string {
+  const hit = keyCache.get(s);
+  if (hit !== undefined) return hit;
+  return remember(keyCache, s, clientKeyRaw(s));
+}
+
+function clientKeyRaw(s: string): string {
   return norm(s)
     .split(' ')
     .map((w) => w.replace(/S$/, ''))

@@ -93,6 +93,7 @@ export function NamingView() {
   const [fixingAll, setFixingAll] = useState(false);
   const thresholds = useStore((s) => s.thresholds);
   const queue = useRef<Promise<unknown>>(Promise.resolve());
+  const ocrQueue = useRef<Promise<unknown>>(Promise.resolve());
 
   const client = clients.find((c) => c.id === clientId);
   const allFormats = useMemo(() => clients.flatMap((c) => c.formats), [clients]);
@@ -131,13 +132,16 @@ export function NamingView() {
         const res = await techQC(file, info.kind, preset, thresholds, (p, label) => patch(id, { analyzing: { p, label } }), info.probe, skipAudio);
         patch(id, { tech: res.issues, audioSkipped: skipAudio, analyzing: skipOcr ? undefined : { p: 0.97, label: 'Leyendo textos del arte…' } });
         if (!skipOcr) {
-          try {
-            const frames: Blob[] = [];
-            const ocr = await readArtText(file, info.kind, info.durationSec, frames);
-            patch(id, { ocr, lum: await lumaMap(frames).catch(() => undefined), ocrError: undefined, analyzing: undefined });
-          } catch (err) {
-            patch(id, { ocrError: err instanceof Error ? err.message : String(err), analyzing: undefined });
-          }
+          // Los textos se leen aparte, mientras el motor revisa la pieza siguiente.
+          ocrQueue.current = ocrQueue.current.then(async () => {
+            try {
+              const frames: Blob[] = [];
+              const ocr = await readArtText(file, info.kind, info.durationSec, frames, res.ocrFrames);
+              patch(id, { ocr, lum: await lumaMap(frames).catch(() => undefined), ocrError: undefined, analyzing: undefined });
+            } catch (err) {
+              patch(id, { ocrError: err instanceof Error ? err.message : String(err), analyzing: undefined });
+            }
+          });
         }
       } catch (err) {
         patch(id, { analyzing: undefined, techError: friendlyReadError(err instanceof Error ? err.message : String(err)) });

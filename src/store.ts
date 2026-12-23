@@ -420,8 +420,8 @@ export function analyzeStandard(id: string): void {
       if (res.probe) patchItem(id, { probe: res.probe });
       patchStd(id, { p: 0.93, label: 'Buscando franjas negras…' });
       const d = res.probe?.durationSec ?? it.durationSec ?? 2;
-      const frames: Blob[] = [];
-      for (const t of [0.3, 0.7]) frames.push(await extractFrame(it.file, Math.max(0, d * t)).catch(() => new Blob()));
+      const frames: Blob[] = res.ocrFrames?.length ? [...res.ocrFrames] : [];
+      if (!frames.length) for (const t of [0.3, 0.7]) frames.push(await extractFrame(it.file, Math.max(0, d * t)).catch(() => new Blob()));
       const lum = await lumaMap(frames.filter((f) => f.size)).catch(() => undefined);
       const barsIssues = blackBarsIssues(id, it.file.name, preset.width, preset.height, lum, 'video');
       const bars = barsIssues.length ? blackBars(lum, preset.width, preset.height) : undefined;

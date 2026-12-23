@@ -5,6 +5,8 @@ import { analyzeLuma, parseQCLog, type LumaAnalysis } from './qcAnalysis';
 import { evaluateVideo, technicalRules, sortIssues } from './qcRules';
 import { blobToDataURL, sampleWithVideoElement, statsFromBlob } from './frameSampler';
 import { sha256File } from './hash';
+import { scanVideoFast } from './qcWebCodecs';
+import { loadEngineChoice } from './webcodecsConvert';
 
 export type ProgressFn = (fraction: number, label: string) => void;
 
@@ -35,8 +37,15 @@ export async function runFullVideoQC(
   light = false,
   /** El video va a salir sin audio: no se mide el audio (más rápido). */
   skipAudio = false,
-): Promise<{ result: QCResult; probe: MediaProbe; posterThumb?: string }> {
+): Promise<{ result: QCResult; probe: MediaProbe; posterThumb?: string; ocrFrames?: Blob[] }> {
   const t0 = performance.now();
+  if (!light && loadEngineChoice() === 'rapido' && typeof VideoDecoder !== 'undefined') {
+    try {
+      return await runFastVideoQC(file, preset, thresholds, onProgress, knownProbe, skipAudio, t0);
+    } catch (err) {
+      console.warn('[Análisis rápido] No se pudo; se usa el clásico.', err);
+    }
+  }
   onProgress(0.02, 'Cargando motor de análisis…');
   await engine.load();
 
@@ -79,7 +88,7 @@ export async function runFullVideoQC(
       const separateSamples = light || engine.threadArgs()[1] === '1';
       const graph: string[] = [
         separateSamples ? `[0:v:0]split=2[q][t]` : `[0:v:0]split=3[q][t][s]`,
-        `[q]fps=10,scale=${qw}:-2:flags=fast_bilinear,blackdetect=d=${thresholds.blackMinSec}:pix_th=${pixTh}:pic_th=0.95,freezedetect=n=${thresholds.freezeNoiseDb}dB:d=${thresholds.freezeMinSec},vfrdet[qo]`,
+        `[q]vfrdet,fps=10,scale=${qw}:-2:flags=fast_bilinear,blackdetect=d=${thresholds.blackMinSec}:pix_th=${pixTh}:pic_th=0.95,freezedetect=n=${thresholds.freezeNoiseDb}dB:d=${thresholds.freezeMinSec}[qo]`,
         `[t]scale=${tw}:${th}:flags=area,format=gray[to]`,
         ...(separateSamples ? [] : [`[s]select='gte(t\\,${offset.toFixed(3)})*(isnan(prev_selected_t)+gte(t-prev_selected_t\\,${(step * 0.98).toFixed(3)}))',scale=480:-2[so]`]),
       ];
@@ -225,6 +234,51 @@ export async function runFullVideoQC(
       await input.unmount();
     }
   });
+}
+
+/** QC completo con el chip de video (WebCodecs): mismos datos que el clásico, en una pasada más rápida. */
+async function runFastVideoQC(
+  file: File,
+  preset: Preset,
+  thresholds: QCThresholds,
+  onProgress: ProgressFn,
+  knownProbe: MediaProbe | undefined,
+  skipAudio: boolean,
+  t0: number,
+): Promise<{ result: QCResult; probe: MediaProbe; posterThumb?: string; ocrFrames?: Blob[] }> {
+  onProgress(0.03, 'Leyendo metadatos…');
+  const probe = knownProbe ?? (await probeFile(file));
+  if (!probe.video) throw new Error('Sin video');
+  const scan = await scanVideoFast(file, probe, thresholds, { skipAudio, sampleCount: SAMPLE_COUNT }, onProgress);
+  try {
+    const { issues, audio } = evaluateVideo({ probe, preset, thresholds, log: scan.log, luma: scan.luma, frames: scan.frames });
+    onProgress(0.93, 'Capturando evidencias…');
+    const timed = issues.filter((i) => i.start !== undefined && i.severity !== 'info').slice(0, MAX_EVIDENCE);
+    const frameDur = 1 / (probe.video.fps || 30);
+    for (const iss of timed) {
+      const isFlash = /colado/.test(iss.title);
+      const dur = probe.durationSec ?? 0;
+      const t = isFlash ? (iss.start ?? 0) + frameDur / 4 : Math.min((iss.start ?? 0) + 0.15, Math.max(0, dur - 0.05));
+      iss.evidence = await scan.capture(t).catch(() => undefined);
+    }
+    onProgress(0.97, 'Calculando huella SHA-256…');
+    const sha256 = await sha256File(file).catch(() => undefined);
+    const result: QCResult = {
+      analyzedAt: new Date().toISOString(),
+      presetId: preset.id,
+      issues,
+      frames: scan.frames,
+      audio,
+      vfr: scan.log.vfr,
+      sha256,
+      mode: 'completo',
+      elapsedSec: (performance.now() - t0) / 1000,
+    };
+    const mid = scan.frames[Math.floor(scan.frames.length / 2)];
+    return { result, probe, posterThumb: mid?.thumb, ocrFrames: scan.ocrFrames };
+  } finally {
+    scan.close();
+  }
 }
 
 /**

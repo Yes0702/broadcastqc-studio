@@ -43,7 +43,19 @@ export function parseFolder(folder: string | undefined): { dateCode: string; cli
 }
 
 /** Cliente que se reconoce en un nombre libre ("kfc promo.jpg", "Juan Valdez_navidad.mp4"). */
+// El resultado solo depende del nombre y de la lista de clientes: se guarda por lista (se recalcula si la lista cambia).
+const guessCache = new WeakMap<Client[], Map<string, Client | undefined>>();
+
 export function guessClient(filename: string, clients: Client[]): Client | undefined {
+  let m = guessCache.get(clients);
+  if (!m) guessCache.set(clients, (m = new Map()));
+  if (m.has(filename)) return m.get(filename);
+  const c = guessClientRaw(filename, clients);
+  m.set(filename, c);
+  return c;
+}
+
+function guessClientRaw(filename: string, clients: Client[]): Client | undefined {
   const { base } = splitExt(filename.split('/').pop() ?? filename);
   const parts = base.split('_').map((p) => p.trim()).filter((p) => p && !/^\d+$/.test(p));
   for (const p of parts) {

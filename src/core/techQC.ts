@@ -17,15 +17,15 @@ export async function techQC(
   onProgress: (p: number, label: string) => void,
   probe?: MediaProbe,
   skipAudio = false,
-): Promise<{ issues: QCIssue[]; probe?: MediaProbe }> {
+): Promise<{ issues: QCIssue[]; probe?: MediaProbe; ocrFrames?: Blob[] }> {
   if (kind === 'image') {
     onProgress(0.3, 'Revisando la imagen…');
     const stats = await statsFromBlob(file, 0);
     return { issues: evaluateImage(preset.width, preset.height, file.size, { ...stats, lumaStd: stats.lumaStd ?? 20 }, preset) };
   }
   try {
-    const { result, probe: p } = await runFullVideoQC(file, preset, thresholds, onProgress, probe, false, skipAudio);
-    return { issues: result.issues, probe: p };
+    const { result, probe: p, ocrFrames } = await runFullVideoQC(file, preset, thresholds, onProgress, probe, false, skipAudio);
+    return { issues: result.issues, probe: p, ocrFrames };
   } catch (err) {
     if (!isWasmCrash(err)) throw err;
     console.warn('[QC] El motor se quedó sin memoria; se reintenta con la revisión liviana.', err);
