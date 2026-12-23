@@ -263,7 +263,7 @@ function toMeasuresOnly(c: Partial<Client> | undefined): boolean {
   return true;
 }
 
-const FIX_VERSION = 9;
+const FIX_VERSION = 10;
 
 /** Correcciones puntuales de datos de ejemplo ya guardados (solo si siguen con el valor viejo). */
 function applyFixes(list: Partial<Client>[]): boolean {
@@ -334,6 +334,14 @@ function applyFixes(list: Partial<Client>[]): boolean {
   if (done < 8 && addNetworkTakeovers(list)) changed = true;
   // 9: los videowalls y LED (p. ej. Banco Falabella VW 2x1 3840x1080) no son menús de takeover.
   if (done < 9 && undoWrongTakeovers(list)) changed = true;
+  // 10: "Bersler Estacion Central 2" es un display de BRESLER mal escrito en Broadsign: no es otro cliente.
+  if (done < 10) {
+    const i = list.findIndex((c) => c.code?.toUpperCase() === 'BERSLER ESTACION CENTRAL 2' && (c.formats ?? []).every((f) => (f.uses ?? 0) <= 1));
+    if (i >= 0) {
+      list.splice(i, 1);
+      changed = true;
+    }
+  }
   localStorage.setItem(FIX_KEY, String(FIX_VERSION));
   return changed;
 }
