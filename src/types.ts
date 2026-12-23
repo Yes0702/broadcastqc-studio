@@ -160,6 +160,18 @@ export interface MediaItem {
   output?: OutputFile;
   /** Perfil propio (pieza que llega desde Preparar y nombrar: su medida marcada y los fps del cliente). */
   preset?: Preset;
+  /** Análisis del modo Estándar de Convertir (se revisa al cargar y se corrige al convertir). */
+  std?: StdCheck;
+}
+
+export interface StdCheck {
+  state: 'queued' | 'analyzing' | 'done' | 'error';
+  p?: number;
+  label?: string;
+  issues?: QCIssue[];
+  bars?: { top: number; bottom: number; left: number; right: number };
+  barsChoice?: 'remove' | 'keep';
+  error?: string;
 }
 
 export interface ConvertOptions {

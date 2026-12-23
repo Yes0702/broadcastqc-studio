@@ -6,6 +6,7 @@ import { videoThumbnail, statsFromBlob } from './core/frameSampler';
 import { runFullVideoQC, runLightVideoQC } from './core/qcVideo';
 import { evaluateImage, statusFromIssues } from './core/qcRules';
 import { convertVideo, type EncodeSpeed } from './core/convert';
+import type { StdCheck } from './types';
 import { engine } from './core/ffmpegEngine';
 import { isHeavyForDevice } from './core/device';
 import { sha256File } from './core/hash';
@@ -15,6 +16,9 @@ import { isTakeover, learn, parseName } from './core/naming';
 import { findClient, loadClients, loadTolerance, saveClients, saveTolerance } from './core/clients';
 import { applyManual, autoPreset, standardPreset, type ManualSettings } from './core/autoPreset';
 import { readMediaInfo } from './core/mediaInfo';
+import { techQC } from './core/techQC';
+import { blackBars, blackBarsIssues, lumaMap } from './core/takeoverCheck';
+import { extractFrame } from './core/convert';
 
 export type Tab = 'naming' | 'validate' | 'convert' | 'images' | 'clients';
 export type Role = 'ejecutivo' | 'programador';
@@ -377,7 +381,7 @@ export async function convertItem(id: string): Promise<void> {
     const preset = std ? await standardFor(it) : applyManual(state.convertPreset ?? (await presetFor(it)), state.convertManual);
     // Estándar: sin rotar, voltear ni recortar; solo el audio (con o sin).
     const options = std
-      ? { rotation: 0 as const, flipH: false, flipV: false, volumeDb: 0, audioMode: state.convertOverrides.audioMode === 'mute' ? ('mute' as const) : ('keep' as const), preset }
+      ? { rotation: 0 as const, flipH: false, flipV: false, volumeDb: 0, audioMode: state.convertOverrides.audioMode === 'mute' ? ('mute' as const) : ('keep' as const), preset, removeBars: it.std?.barsChoice === 'remove' }
       : { ...state.convertOverrides, preset };
     if (it.output) URL.revokeObjectURL(it.output.url);
     const out = await convertVideo(
@@ -391,6 +395,47 @@ export async function convertItem(id: string): Promise<void> {
     patchItem(id, { error: msg, progressLabel: undefined });
     toast(`Error convirtiendo "${it.file.name}": ${msg}`, 'error');
   }
+}
+
+let stdQueue: Promise<void> = Promise.resolve();
+
+function patchStd(id: string, patch: Partial<StdCheck>): void {
+  const it = getItem(id);
+  patchItem(id, { std: { ...(it?.std ?? { state: 'queued' }), ...patch } });
+}
+
+/** Estándar: revisa el video contra su objetivo (su medida, 29.97 fps, 5000 kbps) y busca franjas negras. Uno a la vez. */
+export function analyzeStandard(id: string): void {
+  const first = getItem(id);
+  if (!first || first.kind !== 'video' || first.std) return;
+  patchStd(id, { state: 'queued', label: 'En cola para revisar…', p: 0 });
+  stdQueue = stdQueue.then(async () => {
+    const it = getItem(id);
+    if (!it) return;
+    try {
+      patchStd(id, { state: 'analyzing', p: 0.02, label: 'Leyendo el video…' });
+      const preset = await standardFor(it);
+      const res = await techQC(it.file, 'video', preset, state.thresholds, (p, label) => patchStd(id, { p: p * 0.9, label }), it.probe);
+      if (res.probe) patchItem(id, { probe: res.probe });
+      patchStd(id, { p: 0.93, label: 'Buscando franjas negras…' });
+      const d = res.probe?.durationSec ?? it.durationSec ?? 2;
+      const frames: Blob[] = [];
+      for (const t of [0.3, 0.7]) frames.push(await extractFrame(it.file, Math.max(0, d * t)).catch(() => new Blob()));
+      const lum = await lumaMap(frames.filter((f) => f.size)).catch(() => undefined);
+      const barsIssues = blackBarsIssues(id, it.file.name, preset.width, preset.height, lum, 'video');
+      const bars = barsIssues.length ? blackBars(lum, preset.width, preset.height) : undefined;
+      patchStd(id, { state: 'done', p: 1, label: undefined, issues: [...res.issues, ...barsIssues], bars });
+    } catch (err) {
+      patchStd(id, { state: 'error', label: undefined, error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+}
+
+export function setBarsChoice(id: string, c: 'remove' | 'keep'): void {
+  const it = getItem(id);
+  if (it?.output) URL.revokeObjectURL(it.output.url);
+  patchItem(id, { output: undefined });
+  patchStd(id, { barsChoice: c });
 }
 
 export function setConvertMode(m: ConvertMode): void {
