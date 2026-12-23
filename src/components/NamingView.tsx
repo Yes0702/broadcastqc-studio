@@ -12,7 +12,7 @@ import { blackBars, blackBarsIssues, lumaMap, takeoverIssues, type LumaMap } fro
 import { brandCheck, deliveryBrandIssues, deliverySuspects, readArtText, suspectText } from '../core/brandCheck';
 import { FpsSelect, fpsChoiceIssue, ruleFps, targetFps } from './FpsSelect';
 import { isHeavyForDevice } from '../core/device';
-import { isTakeover, buildName, cleanText, dateCode, findScreenInText, formatDateEs, markingText, matchFormats, namedFormats, norm, requiredFpsFor, splitExt, withinTolerance, type Client } from '../core/naming';
+import { isTakeover, buildName, cleanDesc, dateCode, findScreenInText, formatDateEs, markingText, matchFormats, namedFormats, norm, requiredFpsFor, splitExt, withinTolerance, type Client } from '../core/naming';
 import { readMediaInfo, isImageName, isVideoName, type MediaInfo } from '../core/mediaInfo';
 import { checkDelivery } from '../core/deliveryRules';
 import { convertVideo, stripAudio } from '../core/convert';
@@ -199,7 +199,7 @@ export function NamingView() {
   };
 
   const ready = rows.filter((r) => finalName(r));
-  const folderName = client ? `${dateCode(dateObj)}_${client.code}_${cleanText(campaign) || 'SIN DESCRIPCION'}` : '';
+  const folderName = client ? `${dateCode(dateObj)}_${client.code}_${cleanDesc(campaign) || 'SIN DESCRIPCION'}` : '';
   const blocking = rows.some((r) => rowIssues(r).some((i) => i.severity === 'critical'));
 
   const registerLearning = () => {
@@ -344,7 +344,7 @@ export function NamingView() {
               <input type="date" className="input" value={date} onChange={(e) => setDate(e.target.value)} />
             </Field>
             <Field label="Descripción de la campaña o pieza">
-              <input className="input uppercase" placeholder="EJ.: PROMO NAVIDAD" value={campaign} onChange={(e) => setCampaign(e.target.value)} />
+              <input className="input" placeholder="Ej.: Promo Navidad" value={campaign} onChange={(e) => setCampaign(e.target.value)} />
             </Field>
             {client && (
               <div className="rounded-xl border border-white/5 bg-ink-950/40 p-3 text-[11px] text-slate-400">

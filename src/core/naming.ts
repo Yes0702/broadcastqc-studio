@@ -61,6 +61,11 @@ export function cleanText(s: string): string {
   return s.replace(ILLEGAL, ' ').replace(/_+/g, ' ').replace(/\s+/g, ' ').trim().toUpperCase();
 }
 
+/** Descripción del arte: sin caracteres prohibidos ni "_", respetando mayúsculas y minúsculas como las escribieron. */
+export function cleanDesc(s: string): string {
+  return s.replace(ILLEGAL, ' ').replace(/_+/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
 export function cleanCode(s: string): string {
   return s
     .normalize('NFD')
@@ -157,7 +162,7 @@ export function markingText(w: number, h: number, useHHVV: boolean, tolerance: n
 }
 
 export function buildName(p: { date: Date; clientCode: string; description: string; screen?: string; marking: string; ext: string }): string {
-  const desc = [cleanText(p.description), p.screen ? cleanText(p.screen) : ''].filter(Boolean).join(' ');
+  const desc = [cleanDesc(p.description), p.screen ? cleanText(p.screen) : ''].filter(Boolean).join(' ');
   return `${dateCode(p.date)}_${cleanCode(p.clientCode).trim()}_${desc}_(${p.marking})${p.ext ? `.${p.ext.toLowerCase()}` : ''}`;
 }
 
