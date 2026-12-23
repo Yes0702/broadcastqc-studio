@@ -121,7 +121,6 @@ function FormatsEditor({ client, onChange }: { client: Client; onChange: (f: Cli
                 <th className="px-3 py-1.5">Referencia</th>
                 <th className="px-3 py-1.5">Medida</th>
                 <th className="hidden px-3 py-1.5 sm:table-cell">Aspecto</th>
-                <th className="hidden px-3 py-1.5 sm:table-cell">Usos</th>
                 <th />
               </tr>
             </thead>
@@ -149,7 +148,6 @@ function FormatsEditor({ client, onChange }: { client: Client; onChange: (f: Cli
                     {f.width}×{f.height}
                   </td>
                   <td className="hidden px-3 py-1.5 font-mono text-slate-400 sm:table-cell">{aspectLabel(f.width, f.height)}</td>
-                  <td className="hidden px-3 py-1.5 font-mono text-slate-500 sm:table-cell">{f.uses}</td>
                   <td className="px-2 text-right">
                     <button type="button" className="p-1 text-slate-500 hover:text-red-300" onClick={() => onChange(client.formats.filter((x) => x.name !== f.name))} title="Quitar">
                       <Trash2 className="h-3.5 w-3.5" />
@@ -158,7 +156,7 @@ function FormatsEditor({ client, onChange }: { client: Client; onChange: (f: Cli
                 </tr>
                 {isOpen && (
                   <tr className="bg-white/[0.02]">
-                    <td colSpan={5} className="px-2 pb-2 pt-1">
+                    <td colSpan={4} className="px-2 pb-2 pt-1">
                       <SitesTable sites={here} />
                     </td>
                   </tr>

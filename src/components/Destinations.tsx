@@ -60,7 +60,7 @@ export function Destinations({ client, width, height, tol, rows }: { client: Cli
               {open ? <ChevronDown className="h-3 w-3 shrink-0" /> : <ChevronRight className="h-3 w-3 shrink-0" />}
               <MapPin className="h-3 w-3 shrink-0 text-accent" />
               <span>
-                Va para <b>{client.code}</b>: {mine.length} pantalla(s) de {dims} en Broadsign ({byCountry(mine)})
+                <b>{client.code}</b>: puede llegar a {mine.length} pantalla(s) de {dims} en Broadsign ({byCountry(mine)})
               </span>
             </button>
             {open && (
