@@ -171,6 +171,10 @@ export interface ConvertOptions {
   audioMode: AudioMode;
   trimStart?: number;
   trimEnd?: number;
+  /** Quitar franjas negras: se detectan con cropdetect y se recorta antes de llevar a la medida. */
+  removeBars?: boolean;
+  /** Recorte ya calculado (ancho, alto, x, y). */
+  crop?: { w: number; h: number; x: number; y: number };
 }
 
 export interface EngineState {

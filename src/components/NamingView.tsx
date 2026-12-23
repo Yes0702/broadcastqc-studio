@@ -6,7 +6,7 @@ import { techQC, verifyFixed } from '../core/techQC';
 import { friendlyReadError } from '../core/fileSnapshot';
 import { AudioButton } from './AudioButton';
 import { takeoverHint, useSiteRows } from './Destinations';
-import { lumaMap, takeoverIssues, type LumaMap } from '../core/takeoverCheck';
+import { blackBars, blackBarsIssues, lumaMap, takeoverIssues, type LumaMap } from '../core/takeoverCheck';
 import { brandCheck, deliveryBrandIssues, deliverySuspects, readArtText, suspectText } from '../core/brandCheck';
 import { FpsSelect, fpsChoiceIssue, ruleFps, targetFps } from './FpsSelect';
 import { isHeavyForDevice } from '../core/device';
@@ -185,6 +185,7 @@ export function NamingView() {
     }
     if (r.info.error) res.push({ id: `er-${r.id}`, severity: 'warning', category: 'tecnico', title: 'Lectura parcial', detail: r.info.error });
     if (!brandHidden) res.push(...deliveryBrandIssues(r.id, suspects, client));
+    if (!r.fixed) res.push(...blackBarsIssues(r.id, `${name} ${r.screen} ${r.file.name} ${takeoverHint(client, siteRows, r.info.width, r.info.height, tol)}`, r.info.width, r.info.height, r.lum, r.info.kind));
     res.push(...takeoverIssues(r.id, `${name} ${r.screen} ${r.file.name} ${takeoverHint(client, siteRows, r.info.width, r.info.height, tol)}`, r.info.width, r.info.height, r.lum));
     // Revisión técnica: solo lo que no es informativo.
     // Sin audio en la descarga, los avisos de audio no aplican.
@@ -284,7 +285,7 @@ export function NamingView() {
     patch(r.id, { fixing: { p: 0, label: 'Preparando…' } });
     try {
       const out = await convertVideo(
-        { file: r.file, probe: r.info.probe, options: { preset, rotation: 0, flipH: false, flipV: false, volumeDb: 0, audioMode: withAudio ? 'keep' : 'mute' }, speed: 'superfast' },
+        { file: r.file, probe: r.info.probe, options: { preset, rotation: 0, flipH: false, flipV: false, volumeDb: 0, audioMode: withAudio ? 'keep' : 'mute', removeBars: !!blackBars(r.lum, r.info.width, r.info.height) }, speed: 'superfast' },
         (p, label) => patch(r.id, { fixing: { p, label } }),
       );
       URL.revokeObjectURL(out.url);

@@ -10,7 +10,7 @@ import { techQC, verifyFixed } from '../core/techQC';
 import { friendlyReadError } from '../core/fileSnapshot';
 import { AudioButton } from './AudioButton';
 import { Destinations, takeoverHint, useSiteRows } from './Destinations';
-import { lumaMap, takeoverIssues, type LumaMap } from '../core/takeoverCheck';
+import { blackBars, blackBarsIssues, lumaMap, takeoverIssues, type LumaMap } from '../core/takeoverCheck';
 import { brandCheck, deliveryBrandIssues, deliverySuspects, readArtText, type Suspect } from '../core/brandCheck';
 import { FpsSelect, fpsChoiceIssue, ruleFps, targetFps } from './FpsSelect';
 import { isHeavyForDevice } from '../core/device';
@@ -131,6 +131,7 @@ export function ValidateView() {
     return [
       ...(checks.get(r.id)?.issues ?? []).filter((i) => !(tkManual(r) && /^Debe ir a [\d.]+ fps/.test(i.title))),
       ...deliveryBrandIssues(r.id, c ? suspectsByClient.get(c.id) ?? [] : [], c),
+      ...(r.info && !r.fixed ? blackBarsIssues(r.id, `${curName(r)} ${r.file.name} ${takeoverHint(clientOf(r), siteRows, r.info.width, r.info.height, tol)}`, r.info.width, r.info.height, r.lum, r.info.kind) : []),
       ...(r.info ? takeoverIssues(r.id, `${curName(r)} ${r.file.name} ${takeoverHint(clientOf(r), siteRows, r.info.width, r.info.height, tol)}`, r.info.width, r.info.height, r.lum) : []),
       ...(r.tech ?? []).filter((i) => withAudio || i.category !== 'audio'),
       ...(r.info?.kind === 'video' ? fpsChoiceIssue(r.id, r.fixed?.fps ?? r.info.fps, fpsChoice, reqFps(r)) : []),
@@ -217,7 +218,7 @@ export function ValidateView() {
     patch(r.id, { fixing: { p: 0, label: 'Preparando…' } });
     try {
       const out = await convertVideo(
-        { file: r.file, probe: r.info.probe, options: { preset, rotation: 0, flipH: false, flipV: false, volumeDb: 0, audioMode: withAudio ? 'keep' : 'mute' }, speed: 'superfast' },
+        { file: r.file, probe: r.info.probe, options: { preset, rotation: 0, flipH: false, flipV: false, volumeDb: 0, audioMode: withAudio ? 'keep' : 'mute', removeBars: !!blackBars(r.lum, r.info.width, r.info.height) }, speed: 'superfast' },
         (p, label) => patch(r.id, { fixing: { p, label } }),
       );
       URL.revokeObjectURL(out.url);

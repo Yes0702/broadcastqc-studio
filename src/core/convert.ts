@@ -71,11 +71,13 @@ export function buildConvertArgs(inputPath: string, outputPath: string, job: Con
   if (options.rotation === 270) chain.push('transpose=2');
   if (options.flipH) chain.push('hflip');
   if (options.flipV) chain.push('vflip');
-  // 3) Frame rate constante
+  // 3) Sin franjas negras: se recorta el contenido y se estira a la medida completa.
+  if (options.crop) chain.push(`crop=${options.crop.w}:${options.crop.h}:${options.crop.x}:${options.crop.y}`);
+  // 4) Frame rate constante
   chain.push(`fps=${ntsc(fps)}`);
 
   const pre0 = chain.length ? `[0:v:0]${chain.join(',')}[v0]` : `[0:v:0]null[v0]`;
-  const graph = [pre0, fitFilter(p, 'v0', 'v1'), `[v1]format=yuv420p[vout]`];
+  const graph = [pre0, fitFilter(options.crop ? { ...p, fit: 'stretch' } : p, 'v0', 'v1'), `[v1]format=yuv420p[vout]`];
 
   // Recorte temporal
   if (options.trimStart && options.trimStart > 0) pre.push('-ss', options.trimStart.toFixed(3));
@@ -158,6 +160,30 @@ export function buildConvertArgs(inputPath: string, outputPath: string, job: Con
   return args;
 }
 
+/**
+ * Zona con contenido según cropdetect en los cuadros clave (rápido) de todo el video: el recorte es la unión
+ * de lo que tiene imagen en algún momento, así no se corta nada que aparezca más adelante.
+ */
+async function detectCrop(ff: Parameters<Parameters<typeof engine.run>[0]>[0], path: string, probe: MediaProbe | undefined): Promise<ConvertOptions['crop']> {
+  const W = probe?.video?.width;
+  const H = probe?.video?.height;
+  if (!W || !H) return undefined;
+  const scan = async (keyOnly: boolean) => {
+    const { logs } = await engine.exec(ff, ['-hide_banner', '-nostats', ...engine.threadArgs(), ...(keyOnly ? ['-skip_frame', 'nokey'] : []), '-i', path, '-an', '-vf', `${keyOnly ? '' : 'fps=2,'}cropdetect=limit=24:round=2:reset=0:skip=0`, '-f', 'null', '-']);
+    let found: ConvertOptions['crop'];
+    for (const l of logs) {
+      const m = /crop=(\d+):(\d+):(\d+):(\d+)/.exec(l);
+      if (m) found = { w: +m[1], h: +m[2], x: +m[3], y: +m[4] };
+    }
+    return found;
+  };
+  // Primero solo cuadros clave (rápido); si el video casi no tiene, se mira todo a 2 cuadros por segundo.
+  const crop = (await scan(true)) ?? (await scan(false));
+  // Solo si quita algo que se note (más de 8 px) y deja contenido razonable.
+  if (!crop || crop.w < W * 0.3 || crop.h < H * 0.3 || (W - crop.w <= 8 && H - crop.h <= 8)) return undefined;
+  return crop;
+}
+
 export function outputName(file: File, preset: Preset): string {
   return `${safeBaseName(file.name)}_${preset.width}x${preset.height}_${preset.fps}fps.${preset.container}`;
 }
@@ -181,6 +207,11 @@ export async function convertVideo(
         onProgress(0, 'Leyendo metadatos…');
         const { logs } = await engine.exec(ff, ['-hide_banner', '-i', input.path]);
         job = { ...job, probe: parseProbe(logs.join('\n')) };
+      }
+      if (job.options.removeBars && !job.options.crop) {
+        onProgress(0, 'Buscando franjas negras…');
+        const crop = await detectCrop(ff, input.path, job.probe);
+        if (crop) job = { ...job, options: { ...job.options, crop } };
       }
       const totalDur =
         job.options.trimEnd && job.options.trimEnd > (job.options.trimStart ?? 0)

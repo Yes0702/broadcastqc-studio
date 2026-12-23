@@ -18,7 +18,7 @@ import {
   type Client,
   type ParsedName,
 } from './naming';
-import { findClient } from './clients';
+import { clientsStartingWith, findClient } from './clients';
 
 let n = 0;
 const issue = (i: Omit<QCIssue, 'id'>): QCIssue => ({ id: `del-${++n}`, ...i });
@@ -49,6 +49,11 @@ export function guessClient(filename: string, clients: Client[]): Client | undef
   for (const p of parts) {
     const c = findClient(clients, p);
     if (c) return c;
+  }
+  // Nombre incompleto ("ASOCIACION MEDICA" → ASOCIACION MEDICA ABC), si es el comienzo de un solo cliente.
+  for (const p of parts) {
+    const s = clientsStartingWith(clients, p);
+    if (s.length === 1) return s[0];
   }
   // Palabras sueltas: primero las frases más largas (JUAN VALDEZ antes que JUAN).
   const words = base.split(/[\s_\-.]+/).filter((w) => w && !/^\d+$/.test(w));
@@ -150,11 +155,14 @@ export function checkDelivery(
 
   // ---------- Cliente ----------
   const code = parsed?.clientCode ?? noMark?.[2].trim().toUpperCase() ?? folderInfo?.clientCode;
-  const client = code ? findClient(clients, code) : undefined;
-  if (code && !client) {
+  const starts = code && !findClient(clients, code) ? clientsStartingWith(clients, code) : [];
+  const client = code ? findClient(clients, code) ?? (starts.length === 1 ? starts[0] : undefined) : undefined;
+  if (code && !client && starts.length > 1) {
+    issues.push(issue({ severity: 'warning', category: 'nomenclatura', title: 'Cliente incompleto', detail: `"${code}" puede ser ${starts.slice(0, 4).map((c) => c.code).join(', ')}${starts.length > 4 ? '…' : ''}: escribe el nombre completo del cliente.` }));
+  } else if (code && !client) {
     issues.push(issue({ severity: 'warning', category: 'nomenclatura', title: `Cliente "${code}" no registrado`, detail: 'Agrégalo en Clientes y pantallas para validar sus medidas y reglas (fps, duraciones).' }));
   } else if (client && code && code.trim().toUpperCase() !== client.code.toUpperCase()) {
-    issues.push(issue({ severity: 'warning', category: 'nomenclatura', title: 'Cliente escrito distinto', detail: `Dice "${code}" y el estándar es "${client.code}". Se reconoció, pero conviene unificar el nombre.`, fixable: true }));
+    issues.push(issue({ severity: 'warning', category: 'nomenclatura', title: starts.length === 1 ? 'Cliente incompleto' : 'Cliente escrito distinto', detail: starts.length === 1 ? `Dice "${code}" y el cliente es "${client.code}": falta parte del nombre. El nombre sugerido lo trae completo.` : `Dice "${code}" y el estándar es "${client.code}". Se reconoció, pero conviene unificar el nombre.`, fixable: true }));
   }
 
   // ---------- Pantalla / campaña ----------

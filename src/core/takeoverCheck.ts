@@ -127,3 +127,70 @@ export function takeoverIssues(id: string, name: string, width: number, height: 
     });
   return out;
 }
+
+/** Franjas negras en los bordes (px de la medida real): arriba, abajo, izquierda, derecha. */
+export interface BlackBars {
+  top: number;
+  bottom: number;
+  left: number;
+  right: number;
+}
+
+/**
+ * Franjas negras: filas o columnas del borde que están en negro en todos los cuadros leídos.
+ * Se cuentan desde un 4 % del alto o un 2 % del ancho (2 puntos del mapa), para no avisar por un borde fino.
+ */
+export function blackBars(map: LumaMap | undefined, width: number, height: number): BlackBars | undefined {
+  if (!map || !width || !height) return undefined;
+  const dark = (x: number, y: number) => map.data[y * map.w + x] <= 20;
+  const rowDark = (y: number) => {
+    for (let x = 0; x < map.w; x++) if (!dark(x, y)) return false;
+    return true;
+  };
+  const colDark = (x: number) => {
+    for (let y = 0; y < map.h; y++) if (!dark(x, y)) return false;
+    return true;
+  };
+  let t = 0;
+  while (t < map.h && rowDark(t)) t++;
+  if (t >= map.h) return undefined; // todo negro: eso lo avisa la revisión de negros
+  let b = 0;
+  while (b < map.h - t && rowDark(map.h - 1 - b)) b++;
+  let l = 0;
+  while (l < map.w && colDark(l)) l++;
+  let r = 0;
+  while (r < map.w - l && colDark(map.w - 1 - r)) r++;
+  const bars = {
+    top: t >= 2 ? Math.round((t * height) / map.h) : 0,
+    bottom: b >= 2 ? Math.round((b * height) / map.h) : 0,
+    left: l >= 2 ? Math.round((l * width) / map.w) : 0,
+    right: r >= 2 ? Math.round((r * width) / map.w) : 0,
+  };
+  return bars.top || bars.bottom || bars.left || bars.right ? bars : undefined;
+}
+
+/** Aviso de franjas negras (no en takeovers: ahí las posiciones sin pantalla van en negro a propósito). */
+export function blackBarsIssues(id: string, name: string, width: number, height: number, map: LumaMap | undefined, kind: 'video' | 'image' | string | undefined): QCIssue[] {
+  if (takeoverLayout(name, width, height) || /TAKE\s*-?\s*OVER/i.test(name)) return [];
+  const bars = blackBars(map, width, height);
+  if (!bars) return [];
+  const where = [
+    bars.top && `arriba (~${bars.top} px)`,
+    bars.bottom && `abajo (~${bars.bottom} px)`,
+    bars.left && `a la izquierda (~${bars.left} px)`,
+    bars.right && `a la derecha (~${bars.right} px)`,
+  ].filter(Boolean);
+  const fix = kind === 'video'
+    ? `"Corregir video" las recorta y lleva el contenido a la medida completa ${width}×${height}.`
+    : 'Pide el arte sin franjas, o recórtalo y llévalo a la medida en Imágenes en lote (Estirar).';
+  return [
+    {
+      id: `bars-${id}`,
+      severity: 'warning',
+      category: 'video',
+      title: 'Franjas negras',
+      detail: `El contenido no llena la pantalla: hay franja negra ${where.join(', ')}. Si no es parte del diseño, se verá con bordes negros en la pantalla. ${fix}`,
+      fixable: kind === 'video',
+    },
+  ];
+}

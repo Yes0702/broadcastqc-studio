@@ -407,6 +407,16 @@ export function newClient(code: string, name?: string): Client {
   };
 }
 
+/**
+ * Nombre incompleto: "ASOCIACION MEDICA" es el comienzo de un solo cliente (ASOCIACION MEDICA ABC).
+ * Si lo es de varios, no se elige ninguno (se devuelven los candidatos).
+ */
+export function clientsStartingWith(list: Client[], code: string): Client[] {
+  const k = clientKey(code);
+  if (k.length < 6) return [];
+  return list.filter((x) => [clientKey(x.code), clientKey(x.name)].some((ck) => ck.length > k.length && ck.startsWith(k)));
+}
+
 export function findClient(list: Client[], code: string): Client | undefined {
   const c = code.trim().toUpperCase();
   const n = norm(code);
