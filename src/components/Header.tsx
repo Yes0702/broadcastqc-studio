@@ -1,9 +1,8 @@
 import { useEffect, useState } from 'react';
-import { Cpu, Download, MonitorPlay, Zap, Loader2, AlertCircle } from 'lucide-react';
+import { Download, MonitorPlay, Loader2, AlertCircle } from 'lucide-react';
 import { useEngine, useStore, setRole } from '../store';
 import { Segmented } from './ui';
-import { engine } from '../core/ffmpegEngine';
-import { isIOS, supportsSharedArrayBuffer } from '../core/device';
+import { isIOS } from '../core/device';
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -34,22 +33,7 @@ export function Header() {
     <span className="chip border-bad/40 text-red-300" title={eng.error}>
       <AlertCircle className="h-3 w-3" /> Motor con error
     </span>
-  ) : eng.loaded ? (
-    <span className="chip text-emerald-300" title={eng.multiThread ? 'FFmpeg WASM multihilo (SharedArrayBuffer)' : 'FFmpeg WASM en un solo hilo'}>
-      {eng.multiThread ? <Zap className="h-3 w-3" /> : <Cpu className="h-3 w-3" />}
-      {eng.multiThread ? 'Multihilo' : 'Un hilo'}
-      {eng.busy && <Loader2 className="h-3 w-3 animate-spin" />}
-    </span>
-  ) : (
-    <button
-      type="button"
-      className="chip hover:border-accent/50"
-      onClick={() => engine.load().catch(() => undefined)}
-      title={`Descarga el motor de video (~32 MB, una sola vez). ${supportsSharedArrayBuffer() ? 'Multihilo disponible.' : 'Se usará un solo hilo.'}`}
-    >
-      <Cpu className="h-3 w-3" /> <span className="hidden sm:inline">Precargar motor</span><span className="sm:hidden">Motor</span>
-    </button>
-  );
+  ) : null;
 
   return (
     <header className="pt-safe border-b border-white/[0.06] bg-ink-950/80 backdrop-blur-xl">
