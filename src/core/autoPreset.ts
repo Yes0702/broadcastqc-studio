@@ -82,3 +82,27 @@ export function applyManual(preset: Preset, m: ManualSettings): Preset {
   if (m.fps) out.fpsRequired = false;
   return out;
 }
+
+/** Fotogramas del modo Estándar de Convertir (los takeovers van a 15). */
+export const STANDARD_FPS = 29.97;
+
+/**
+ * Convertir · Estándar: el video conserva su medida y orientación (la rotación del celular ya aplicada),
+ * 29.97 fps (takeovers 15), 5000 kbps, H.264 Main en MP4.
+ */
+export function standardPreset(own: { width?: number; height?: number; rotation?: number }, takeover: boolean): Preset {
+  let w = own.width || 1920;
+  let h = own.height || 1080;
+  if (own.rotation === 90 || own.rotation === 270) [w, h] = [h, w];
+  w -= w % 2;
+  h -= h % 2;
+  const fps = takeover ? 15 : STANDARD_FPS;
+  return screenPreset(`estandar-${w}x${h}`, `Estándar ${w}×${h}`, w, h, fps, {
+    fit: 'stretch',
+    videoCodec: 'h264',
+    container: 'mp4',
+    h264Profile: 'main',
+    fpsRequired: takeover,
+    description: `Estándar: su medida ${w}×${h} · ${fps} fps${takeover ? ' (takeover)' : ''} · 5000 kbps · H.264 · MP4`,
+  });
+}

@@ -1,124 +1,308 @@
-import { Download, FlipHorizontal2, FlipVertical2, RotateCw, Target, Volume2, VolumeX, Wand2, XOctagon, Film } from 'lucide-react';
-import type { AudioMode, MediaItem, Preset, Rotation } from '../types';
-import { addFiles, cancelEngineWork, convertAll, convertItem, setState, useEngine, useStore } from '../store';
-import { applyManual, autoPreset, type ManualSettings } from '../core/autoPreset';
-import { OutputSettings } from './OutputSettings';
-import type { Client } from '../core/naming';
-import { estimateOutputBytes, type EncodeSpeed } from '../core/convert';
-import { downloadBlob, formatBytes, formatTime } from '../core/format';
-import { DropZone } from './DropZone';
-import { Card, Empty, Field, ProgressBar, Segmented, StatusIcon } from './ui';
+import {
+  Download,
+  FlipHorizontal2,
+  FlipVertical2,
+  RotateCw,
+  Target,
+  Volume2,
+  VolumeX,
+  Wand2,
+  XOctagon,
+  Film,
+} from "lucide-react";
+import type { AudioMode, MediaItem, Preset, Rotation } from "../types";
+import {
+  addFiles,
+  cancelEngineWork,
+  convertAll,
+  convertItem,
+  setConvertMode,
+  setState,
+  standardTarget,
+  useEngine,
+  useStore,
+  type ConvertMode,
+} from "../store";
+import { AudioButton } from "./AudioButton";
+import {
+  applyManual,
+  autoPreset,
+  type ManualSettings,
+} from "../core/autoPreset";
+import { OutputSettings } from "./OutputSettings";
+import type { Client } from "../core/naming";
+import { estimateOutputBytes, type EncodeSpeed } from "../core/convert";
+import { downloadBlob, formatBytes, formatTime } from "../core/format";
+import { DropZone } from "./DropZone";
+import { Card, Empty, Field, ProgressBar, Segmented, StatusIcon } from "./ui";
 
 /** Objetivo de conversión de cada video: su medida marcada, los fps del cliente y la tasa de bits para pantallas. */
-const targetOf = (it: MediaItem, clients: Client[], manual: ManualSettings): Preset =>
-  applyManual(it.preset ?? autoPreset(it.file.name, clients, { width: it.width ?? it.probe?.video?.width, height: it.height ?? it.probe?.video?.height, fps: it.probe?.video?.fps }), manual);
+const targetOf = (
+  it: MediaItem,
+  clients: Client[],
+  manual: ManualSettings,
+  mode: ConvertMode,
+  tol: number,
+): Preset =>
+  mode === "estandar"
+    ? standardTarget(it, clients, tol)
+    : applyManual(
+        it.preset ??
+          autoPreset(it.file.name, clients, {
+            width: it.width ?? it.probe?.video?.width,
+            height: it.height ?? it.probe?.video?.height,
+            fps: it.probe?.video?.fps,
+          }),
+        manual,
+      );
 
 export function ConvertView() {
   const allItems = useStore((s) => s.items);
-  const items = allItems.filter((i) => i.kind === 'video');
+  const items = allItems.filter((i) => i.kind === "video");
   const clients = useStore((s) => s.clients);
   const overrides = useStore((s) => s.convertOverrides);
   const speed = useStore((s) => s.convertSpeed);
   const manual = useStore((s) => s.convertManual);
+  const mode = useStore((s) => s.convertMode);
+  const tol = useStore((s) => s.tolerancePx);
+  const std = mode === "estandar";
+  const withAudio = overrides.audioMode !== "mute";
   const eng = useEngine();
 
-  const setOv = (patch: Partial<typeof overrides>) => setState((s) => ({ convertOverrides: { ...s.convertOverrides, ...patch } }));
+  const setOv = (patch: Partial<typeof overrides>) =>
+    setState((s) => ({
+      convertOverrides: { ...s.convertOverrides, ...patch },
+    }));
 
   const totalIn = items.reduce((a, i) => a + i.file.size, 0);
   const totalOut = items.reduce((a, i) => {
     const d = i.probe?.durationSec ?? i.durationSec;
-    const eff = overrides.trimEnd && overrides.trimEnd > (overrides.trimStart ?? 0) ? overrides.trimEnd - (overrides.trimStart ?? 0) : d;
-    return a + (estimateOutputBytes(targetOf(i, clients, manual), eff, overrides.audioMode !== 'mute') ?? 0);
+    const eff =
+      !std &&
+      overrides.trimEnd &&
+      overrides.trimEnd > (overrides.trimStart ?? 0)
+        ? overrides.trimEnd - (overrides.trimStart ?? 0)
+        : d;
+    return (
+      a +
+      (estimateOutputBytes(
+        targetOf(i, clients, manual, mode, tol),
+        eff,
+        withAudio,
+      ) ?? 0)
+    );
   }, 0);
   const busy = items.some((i) => !!i.progressLabel);
 
   return (
     <div className="grid gap-4 lg:grid-cols-[420px_minmax(0,1fr)]">
       <div className="space-y-4">
-        <Card title="Objetivo automático" icon={<Target className="h-4 w-4 text-accent" />}>
-          <p className="text-[12px] leading-relaxed text-slate-300">
-            Por defecto no hay que elegir nada. Cada video se convierte a la <strong>medida marcada en su nombre</strong> (p. ej. <span className="font-mono">_(HH)</span> = 1920×1080), a los <strong>fps del cliente</strong> si los exige (KFC a 15) o a los suyos, en H.264 con la <strong>tasa de bits justa para pantallas</strong>. Si el nombre no sigue la nomenclatura, se conserva su medida. Si necesitas otra cosa, cámbiala en <strong>Ajustes de salida</strong>.
+        <Card
+          title="Modo de conversión"
+          icon={<Wand2 className="h-4 w-4 text-accent" />}
+        >
+          <Segmented<ConvertMode>
+            value={mode}
+            options={[
+              { value: "estandar", label: "Estándar" },
+              { value: "pro", label: "Pro" },
+            ]}
+            onChange={setConvertMode}
+          />
+          <p className="mt-3 text-[12px] leading-relaxed text-slate-300">
+            {std ? (
+              <>
+                Cada video <strong>conserva su medida y su orientación</strong>{" "}
+                (vertical sigue vertical) y sale a <strong>29.97 fps</strong>{" "}
+                (los takeovers a <strong>15 fps</strong>),{" "}
+                <strong>5000 kbps</strong>, H.264 en MP4. Solo eliges si sale
+                con audio o sin audio.
+              </>
+            ) : (
+              <>
+                Todos los ajustes: medida, encuadre, fps, códec, tasa de bits,
+                audio, rotar, voltear y recortar.
+              </>
+            )}
           </p>
         </Card>
 
-        <OutputSettings />
+        {std && (
+          <AudioButton
+            on={overrides.audioMode !== "mute"}
+            onChange={(on) => setOv({ audioMode: on ? "keep" : "mute" })}
+            count={items.length}
+          />
+        )}
 
-        <Card title="Herramientas rápidas" icon={<Wand2 className="h-4 w-4 text-accent" />}>
-          <div className="space-y-4">
-            <Field label="Rotar">
-              <Segmented<Rotation>
-                value={overrides.rotation}
-                options={[
-                  { value: 0, label: '0°' },
-                  { value: 90, label: '90°' },
-                  { value: 180, label: '180°' },
-                  { value: 270, label: '270°' },
-                ]}
-                onChange={(v) => setOv({ rotation: v })}
-              />
-            </Field>
-            <div className="flex gap-2">
-              <button type="button" className={`btn-ghost flex-1 ${overrides.flipH ? '!border-accent/60 text-cyan-200' : ''}`} onClick={() => setOv({ flipH: !overrides.flipH })}>
-                <FlipHorizontal2 className="h-4 w-4" /> Voltear H
-              </button>
-              <button type="button" className={`btn-ghost flex-1 ${overrides.flipV ? '!border-accent/60 text-cyan-200' : ''}`} onClick={() => setOv({ flipV: !overrides.flipV })}>
-                <FlipVertical2 className="h-4 w-4" /> Voltear V
-              </button>
-            </div>
-            <Field label="Audio">
-              <Segmented<AudioMode>
-                value={overrides.audioMode}
-                options={[
-                  { value: 'mute', label: 'Sin audio' },
-                  { value: 'keep', label: 'Conservar' },
-                  { value: 'normalize', label: 'Normalizar' },
-                ]}
-                onChange={(v) => setOv({ audioMode: v })}
-              />
-            </Field>
-            <Field label={`Ganancia adicional: ${overrides.volumeDb > 0 ? '+' : ''}${overrides.volumeDb} dB`}>
-              <div className="flex items-center gap-2">
-                <VolumeX className="h-4 w-4 text-slate-500" />
-                <input type="range" min={-20} max={20} step={1} value={overrides.volumeDb} onChange={(e) => setOv({ volumeDb: +e.target.value })} className="flex-1" disabled={overrides.audioMode === 'mute'} />
-                <Volume2 className="h-4 w-4 text-slate-500" />
+        {!std && (
+          <>
+            <Card
+              title="Objetivo automático"
+              icon={<Target className="h-4 w-4 text-accent" />}
+            >
+              <p className="text-[12px] leading-relaxed text-slate-300">
+                Por defecto no hay que elegir nada. Cada video se convierte a la{" "}
+                <strong>medida marcada en su nombre</strong> (p. ej.{" "}
+                <span className="font-mono">_(HH)</span> = 1920×1080), a los{" "}
+                <strong>fps del cliente</strong> si los exige (KFC a 15) o a los
+                suyos, en H.264 con la{" "}
+                <strong>tasa de bits justa para pantallas</strong>. Si el nombre
+                no sigue la nomenclatura, se conserva su medida. Si necesitas
+                otra cosa, cámbiala en <strong>Ajustes de salida</strong>.
+              </p>
+            </Card>
+
+            <OutputSettings />
+
+            <Card
+              title="Herramientas rápidas"
+              icon={<Wand2 className="h-4 w-4 text-accent" />}
+            >
+              <div className="space-y-4">
+                <Field label="Rotar">
+                  <Segmented<Rotation>
+                    value={overrides.rotation}
+                    options={[
+                      { value: 0, label: "0°" },
+                      { value: 90, label: "90°" },
+                      { value: 180, label: "180°" },
+                      { value: 270, label: "270°" },
+                    ]}
+                    onChange={(v) => setOv({ rotation: v })}
+                  />
+                </Field>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    className={`btn-ghost flex-1 ${overrides.flipH ? "!border-accent/60 text-cyan-200" : ""}`}
+                    onClick={() => setOv({ flipH: !overrides.flipH })}
+                  >
+                    <FlipHorizontal2 className="h-4 w-4" /> Voltear H
+                  </button>
+                  <button
+                    type="button"
+                    className={`btn-ghost flex-1 ${overrides.flipV ? "!border-accent/60 text-cyan-200" : ""}`}
+                    onClick={() => setOv({ flipV: !overrides.flipV })}
+                  >
+                    <FlipVertical2 className="h-4 w-4" /> Voltear V
+                  </button>
+                </div>
+                <Field label="Audio">
+                  <Segmented<AudioMode>
+                    value={overrides.audioMode}
+                    options={[
+                      { value: "mute", label: "Sin audio" },
+                      { value: "keep", label: "Conservar" },
+                      { value: "normalize", label: "Normalizar" },
+                    ]}
+                    onChange={(v) => setOv({ audioMode: v })}
+                  />
+                </Field>
+                <Field
+                  label={`Ganancia adicional: ${overrides.volumeDb > 0 ? "+" : ""}${overrides.volumeDb} dB`}
+                >
+                  <div className="flex items-center gap-2">
+                    <VolumeX className="h-4 w-4 text-slate-500" />
+                    <input
+                      type="range"
+                      min={-20}
+                      max={20}
+                      step={1}
+                      value={overrides.volumeDb}
+                      onChange={(e) => setOv({ volumeDb: +e.target.value })}
+                      className="flex-1"
+                      disabled={overrides.audioMode === "mute"}
+                    />
+                    <Volume2 className="h-4 w-4 text-slate-500" />
+                  </div>
+                </Field>
+                <div className="grid grid-cols-2 gap-2">
+                  <Field label="Recortar desde (s)">
+                    <input
+                      className="input font-mono"
+                      type="number"
+                      min={0}
+                      step={0.1}
+                      value={overrides.trimStart ?? ""}
+                      placeholder="0"
+                      onChange={(e) =>
+                        setOv({
+                          trimStart: e.target.value
+                            ? +e.target.value
+                            : undefined,
+                        })
+                      }
+                    />
+                  </Field>
+                  <Field label="Hasta (s)">
+                    <input
+                      className="input font-mono"
+                      type="number"
+                      min={0}
+                      step={0.1}
+                      value={overrides.trimEnd ?? ""}
+                      placeholder="fin"
+                      onChange={(e) =>
+                        setOv({
+                          trimEnd: e.target.value ? +e.target.value : undefined,
+                        })
+                      }
+                    />
+                  </Field>
+                </div>
+                <Field
+                  label="Velocidad de codificación"
+                  hint="En el navegador codificar es 5–20× más lento que en software de escritorio. 'Rápida' es suficiente para la mayoría de spots."
+                >
+                  <Segmented<EncodeSpeed>
+                    value={speed}
+                    options={[
+                      { value: "ultrafast", label: "Máxima" },
+                      { value: "veryfast", label: "Rápida" },
+                      { value: "medium", label: "Calidad" },
+                    ]}
+                    onChange={(v) => setState({ convertSpeed: v })}
+                  />
+                </Field>
               </div>
-            </Field>
-            <div className="grid grid-cols-2 gap-2">
-              <Field label="Recortar desde (s)">
-                <input className="input font-mono" type="number" min={0} step={0.1} value={overrides.trimStart ?? ''} placeholder="0" onChange={(e) => setOv({ trimStart: e.target.value ? +e.target.value : undefined })} />
-              </Field>
-              <Field label="Hasta (s)">
-                <input className="input font-mono" type="number" min={0} step={0.1} value={overrides.trimEnd ?? ''} placeholder="fin" onChange={(e) => setOv({ trimEnd: e.target.value ? +e.target.value : undefined })} />
-              </Field>
-            </div>
-            <Field label="Velocidad de codificación" hint="En el navegador codificar es 5–20× más lento que en software de escritorio. 'Rápida' es suficiente para la mayoría de spots.">
-              <Segmented<EncodeSpeed>
-                value={speed}
-                options={[
-                  { value: 'ultrafast', label: 'Máxima' },
-                  { value: 'veryfast', label: 'Rápida' },
-                  { value: 'medium', label: 'Calidad' },
-                ]}
-                onChange={(v) => setState({ convertSpeed: v })}
-              />
-            </Field>
-          </div>
-        </Card>
+            </Card>
+          </>
+        )}
       </div>
 
       <div className="min-w-0 space-y-4">
-        <DropZone onFiles={(f) => void addFiles(f)} accept="video/*,.mov,.mkv,.mxf,.avi" title="Agregar videos a la cola" subtitle="Cada uno a la medida de su nombre y los fps de su cliente" compact />
+        <DropZone
+          onFiles={(f) => void addFiles(f)}
+          accept="video/*,.mov,.mkv,.mxf,.avi"
+          title="Agregar videos a la cola"
+          subtitle={
+            std
+              ? "Cada uno conserva su medida y orientación · 29.97 fps · 5000 kbps"
+              : "Cada uno a la medida de su nombre y los fps de su cliente"
+          }
+          compact
+        />
         <Card
           title={`Cola de conversión (${items.length})`}
           icon={<Film className="h-4 w-4 text-accent" />}
           actions={
             <div className="flex items-center gap-2">
               {eng.busy && (
-                <button type="button" className="btn-danger !py-1 text-xs" onClick={cancelEngineWork}>
+                <button
+                  type="button"
+                  className="btn-danger !py-1 text-xs"
+                  onClick={cancelEngineWork}
+                >
                   <XOctagon className="h-3.5 w-3.5" /> Detener
                 </button>
               )}
-              <button type="button" className="btn-primary !py-1.5 text-xs" disabled={!items.length || busy} onClick={() => void convertAll()}>
+              <button
+                type="button"
+                className="btn-primary !py-1.5 text-xs"
+                disabled={!items.length || busy}
+                onClick={() => void convertAll()}
+              >
                 <Wand2 className="h-3.5 w-3.5" /> Convertir todo
               </button>
             </div>
@@ -128,50 +312,120 @@ export function ConvertView() {
             <>
               <div className="mb-3 grid grid-cols-3 gap-2 text-center">
                 <div className="rounded-lg bg-ink-950/60 p-2">
-                  <p className="text-[10px] uppercase text-slate-500">Entrada</p>
-                  <p className="font-mono text-sm text-slate-100">{formatBytes(totalIn)}</p>
+                  <p className="text-[10px] uppercase text-slate-500">
+                    Entrada
+                  </p>
+                  <p className="font-mono text-sm text-slate-100">
+                    {formatBytes(totalIn)}
+                  </p>
                 </div>
                 <div className="rounded-lg bg-ink-950/60 p-2">
-                  <p className="text-[10px] uppercase text-slate-500">Salida estimada</p>
-                  <p className="font-mono text-sm text-cyan-200">{totalOut ? `≈ ${formatBytes(totalOut)}` : '—'}</p>
+                  <p className="text-[10px] uppercase text-slate-500">
+                    Salida estimada
+                  </p>
+                  <p className="font-mono text-sm text-cyan-200">
+                    {totalOut ? `≈ ${formatBytes(totalOut)}` : "—"}
+                  </p>
                 </div>
                 <div className="rounded-lg bg-ink-950/60 p-2">
                   <p className="text-[10px] uppercase text-slate-500">Videos</p>
-                  <p className="font-mono text-sm text-slate-100">{items.length}</p>
+                  <p className="font-mono text-sm text-slate-100">
+                    {items.length}
+                  </p>
                 </div>
               </div>
               <div className="space-y-2">
                 {items.map((it) => {
-                  const t = targetOf(it, clients, manual);
-                  const est = estimateOutputBytes(t, it.probe?.durationSec ?? it.durationSec, overrides.audioMode !== 'mute');
+                  const t = targetOf(it, clients, manual, mode, tol);
+                  const est = estimateOutputBytes(
+                    t,
+                    it.probe?.durationSec ?? it.durationSec,
+                    withAudio,
+                  );
                   return (
-                    <div key={it.id} className="flex items-center gap-3 rounded-xl border border-white/[0.06] bg-ink-950/40 p-2.5">
-                      <div className="h-12 w-20 shrink-0 overflow-hidden rounded-md bg-black">{it.thumb && <img src={it.thumb} alt="" className="h-full w-full object-contain" />}</div>
+                    <div
+                      key={it.id}
+                      className="flex items-center gap-3 rounded-xl border border-white/[0.06] bg-ink-950/40 p-2.5"
+                    >
+                      <div className="h-12 w-20 shrink-0 overflow-hidden rounded-md bg-black">
+                        {it.thumb && (
+                          <img
+                            src={it.thumb}
+                            alt=""
+                            className="h-full w-full object-contain"
+                          />
+                        )}
+                      </div>
                       <div className="min-w-0 flex-1">
                         <p className="flex items-center gap-1.5 truncate text-[13px] text-slate-100">
-                          <StatusIcon status={it.status} className="h-3.5 w-3.5 shrink-0" />
+                          <StatusIcon
+                            status={it.status}
+                            className="h-3.5 w-3.5 shrink-0"
+                          />
                           <span className="truncate">{it.file.name}</span>
                         </p>
                         <p className="font-mono text-[10px] text-slate-400">
-                          {formatTime(it.probe?.durationSec ?? it.durationSec, false)} · {formatBytes(it.file.size)} → {est ? `≈ ${formatBytes(est)}` : '—'}
-                          {it.output && <span className="text-emerald-300"> · real {formatBytes(it.output.blob.size)}</span>}
+                          {formatTime(
+                            it.probe?.durationSec ?? it.durationSec,
+                            false,
+                          )}{" "}
+                          · {formatBytes(it.file.size)} →{" "}
+                          {est ? `≈ ${formatBytes(est)}` : "—"}
+                          {it.output && (
+                            <span className="text-emerald-300">
+                              {" "}
+                              · real {formatBytes(it.output.blob.size)}
+                            </span>
+                          )}
                         </p>
                         <p className="font-mono text-[10px] text-cyan-200">
-                          → {t.width}×{t.height} · {t.fps} fps{t.fpsRequired ? ' (cliente)' : ''} · {(t.videoBitrateKbps / 1000).toFixed(1)} Mbps{t.rateControl === 'cbr' ? ' CBR' : ''} · {t.videoCodec === 'h265' ? 'H.265' : t.videoCodec === 'vp8' ? 'VP8' : `H.264 ${t.h264Profile}`} · {t.container.toUpperCase()}
+                          → {t.width}×{t.height} · {t.fps} fps
+                          {t.fpsRequired
+                            ? std
+                              ? " (takeover)"
+                              : " (cliente)"
+                            : ""}{" "}
+                          · {(t.videoBitrateKbps / 1000).toFixed(1)} Mbps
+                          {t.rateControl === "cbr" ? " CBR" : ""} ·{" "}
+                          {t.videoCodec === "h265"
+                            ? "H.265"
+                            : t.videoCodec === "vp8"
+                              ? "VP8"
+                              : `H.264 ${t.h264Profile}`}{" "}
+                          · {t.container.toUpperCase()} ·{" "}
+                          {withAudio ? "con audio" : "sin audio"}
                         </p>
                         {it.progressLabel && (
                           <div className="mt-1">
-                            <ProgressBar value={it.progress} label={it.progressLabel} />
+                            <ProgressBar
+                              value={it.progress}
+                              label={it.progressLabel}
+                            />
                           </div>
                         )}
-                        {it.error && !it.progressLabel && <p className="mt-1 line-clamp-2 text-[10px] text-red-300">{it.error}</p>}
+                        {it.error && !it.progressLabel && (
+                          <p className="mt-1 line-clamp-2 text-[10px] text-red-300">
+                            {it.error}
+                          </p>
+                        )}
                       </div>
                       {it.output ? (
-                        <button type="button" className="btn-primary !px-3 !py-1.5 text-xs" onClick={() => downloadBlob(it.output!.blob, it.output!.name)}>
+                        <button
+                          type="button"
+                          className="btn-primary !px-3 !py-1.5 text-xs"
+                          onClick={() =>
+                            downloadBlob(it.output!.blob, it.output!.name)
+                          }
+                        >
                           <Download className="h-3.5 w-3.5" /> Descargar
                         </button>
                       ) : (
-                        <button type="button" className="btn-ghost !px-3 !py-1.5 text-xs" disabled={!!it.progressLabel} onClick={() => void convertItem(it.id)}>
+                        <button
+                          type="button"
+                          className="btn-ghost !px-3 !py-1.5 text-xs"
+                          disabled={!!it.progressLabel}
+                          onClick={() => void convertItem(it.id)}
+                        >
                           <RotateCw className="h-3.5 w-3.5" /> Convertir
                         </button>
                       )}
@@ -181,12 +435,17 @@ export function ConvertView() {
               </div>
               {items.some((i) => i.output) && (
                 <p className="mt-3 text-[11px] text-slate-500">
-                  Recomendación: vuelve a pasar el QC sobre el archivo convertido antes de programarlo (arrástralo a la pestaña QC).
+                  Recomendación: vuelve a pasar el QC sobre el archivo
+                  convertido antes de programarlo (arrástralo a la pestaña QC).
                 </p>
               )}
             </>
           ) : (
-            <Empty icon={<Film className="h-10 w-10" />} title="Sin videos en cola" text="Agrega videos aquí o desde la pestaña Control de calidad. Cada video se convierte a la medida de su nombre, los fps de su cliente y la tasa de bits para pantallas." />
+            <Empty
+              icon={<Film className="h-10 w-10" />}
+              title="Sin videos en cola"
+              text="Agrega videos aquí o desde la pestaña Control de calidad. Cada video se convierte a la medida de su nombre, los fps de su cliente y la tasa de bits para pantallas."
+            />
           )}
         </Card>
       </div>

@@ -11,9 +11,9 @@ import { isHeavyForDevice } from './core/device';
 import { sha256File } from './core/hash';
 import type { ReportOptions } from './core/report';
 import type { Client } from './core/naming';
-import { learn } from './core/naming';
+import { isTakeover, learn, parseName } from './core/naming';
 import { findClient, loadClients, loadTolerance, saveClients, saveTolerance } from './core/clients';
-import { applyManual, autoPreset, type ManualSettings } from './core/autoPreset';
+import { applyManual, autoPreset, standardPreset, type ManualSettings } from './core/autoPreset';
 import { readMediaInfo } from './core/mediaInfo';
 
 export type Tab = 'naming' | 'validate' | 'convert' | 'images' | 'clients';
@@ -48,7 +48,11 @@ export interface AppState {
   convertOverrides: Omit<ConvertOptions, 'preset'>;
   /** Ajustes manuales de Convertir (lo vacío queda automático). */
   convertManual: ManualSettings;
+  /** Convertir: Estándar (su medida, 29.97 fps, 5000 kbps) o Pro (todos los ajustes). */
+  convertMode: ConvertMode;
 }
+
+export type ConvertMode = 'estandar' | 'pro';
 
 const VIDEO_EXT = ['mp4', 'mov', 'm4v', 'webm', 'mkv', 'avi', 'wmv', 'mpg', 'mpeg', 'ts', 'mts', 'm2ts', 'mxf', 'flv', '3gp'];
 const IMAGE_EXT = ['jpg', 'jpeg', 'png', 'webp', 'avif', 'gif', 'bmp', 'heic', 'heif', 'tif', 'tiff'];
@@ -65,6 +69,7 @@ export function kindOf(file: File): 'video' | 'image' | null {
 const REPORT_KEY = 'bqc.report.v1';
 const ROLE_KEY = 'bqc.role.v1';
 const MANUAL_KEY = 'bqc.convman.v1';
+const MODE_KEY = 'bqc.convmode.v1';
 const initialRole: Role = localStorage.getItem(ROLE_KEY) === 'programador' ? 'programador' : 'ejecutivo';
 const ACTIVE_KEY = 'bqc.activePreset.v1';
 
@@ -89,6 +94,7 @@ let state: AppState = {
   toasts: [],
   convertSpeed: 'veryfast',
   convertOverrides: { rotation: 0, flipH: false, flipV: false, volumeDb: 0, audioMode: 'mute' },
+  convertMode: localStorage.getItem(MODE_KEY) === 'pro' ? 'pro' : 'estandar',
   convertManual: (() => {
     try {
       return JSON.parse(localStorage.getItem(MANUAL_KEY) ?? '{}') as ManualSettings;
@@ -367,10 +373,15 @@ export async function convertItem(id: string): Promise<void> {
   if (!it || it.kind !== 'video') return;
   patchItem(id, { progress: 0, progressLabel: 'En cola para convertir…', error: undefined });
   try {
-    const preset = applyManual(state.convertPreset ?? (await presetFor(it)), state.convertManual);
+    const std = state.convertMode === 'estandar';
+    const preset = std ? await standardFor(it) : applyManual(state.convertPreset ?? (await presetFor(it)), state.convertManual);
+    // Estándar: sin rotar, voltear ni recortar; solo el audio (con o sin).
+    const options = std
+      ? { rotation: 0 as const, flipH: false, flipV: false, volumeDb: 0, audioMode: state.convertOverrides.audioMode === 'mute' ? ('mute' as const) : ('keep' as const), preset }
+      : { ...state.convertOverrides, preset };
     if (it.output) URL.revokeObjectURL(it.output.url);
     const out = await convertVideo(
-      { file: it.file, probe: it.probe, qc: it.qc, options: { ...state.convertOverrides, preset }, speed: state.convertSpeed },
+      { file: it.file, probe: it.probe, qc: it.qc, options, speed: state.convertSpeed },
       (p, label) => patchItem(id, { progress: p, progressLabel: label }),
     );
     patchItem(id, { output: out, progress: 1, progressLabel: undefined });
@@ -380,6 +391,29 @@ export async function convertItem(id: string): Promise<void> {
     patchItem(id, { error: msg, progressLabel: undefined });
     toast(`Error convirtiendo "${it.file.name}": ${msg}`, 'error');
   }
+}
+
+export function setConvertMode(m: ConvertMode): void {
+  localStorage.setItem(MODE_KEY, m);
+  setState({ convertMode: m });
+}
+
+/** Objetivo del modo Estándar: la medida y orientación del video; takeovers a 15 fps. */
+export function standardTarget(it: MediaItem, clients: Client[], tol: number): Preset {
+  const v = it.probe?.video;
+  const w = it.width ?? v?.width;
+  const h = it.height ?? v?.height;
+  const code = parseName(it.file.name)?.clientCode;
+  const client = code ? findClient(clients, code) : undefined;
+  return standardPreset({ width: w, height: h, rotation: v?.rotation }, isTakeover(it.file.name, w, h, tol, client?.code ?? code));
+}
+
+async function standardFor(it: MediaItem): Promise<Preset> {
+  if (!(it.width ?? it.probe?.video?.width)) {
+    const info = await readMediaInfo(it.file).catch(() => undefined);
+    if (info) return standardPreset({ width: info.width, height: info.height, rotation: it.probe?.video?.rotation }, isTakeover(it.file.name, info.width, info.height, state.tolerancePx));
+  }
+  return standardTarget(it, state.clients, state.tolerancePx);
 }
 
 export function setConvertManual(m: ManualSettings): void {
