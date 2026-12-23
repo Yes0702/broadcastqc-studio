@@ -1,8 +1,8 @@
-import { Download, FlipHorizontal2, FlipVertical2, RotateCw, Target, Volume2, VolumeX, Wand2, XOctagon, Film } from 'lucide-react';
+import { Download, FlipHorizontal2, FlipVertical2, RotateCw, Target, Volume2, VolumeX, Wand2, XOctagon, Film, Trash2 } from 'lucide-react';
 import type { AudioMode, MediaItem, Preset, Rotation } from '../types';
 import { useEffect } from 'react';
 import { StdReport } from './StdReport';
-import { addFiles, analyzeStandard, cancelEngineWork, convertAll, convertItem, setConvertMode, setState, standardTarget, useEngine, useStore, type ConvertMode } from '../store';
+import { addFiles, analyzeStandard, clearItems, removeItem, cancelEngineWork, convertAll, convertItem, setConvertMode, setState, standardTarget, useEngine, useStore, type ConvertMode } from '../store';
 import { AudioButton } from './AudioButton';
 import { applyManual, autoPreset, type ManualSettings } from '../core/autoPreset';
 import { OutputSettings } from './OutputSettings';
@@ -211,6 +211,11 @@ export function ConvertView() {
                   <XOctagon className="h-3.5 w-3.5" /> Detener
                 </button>
               )}
+              {!busy && items.length > 1 && (
+                <button type="button" className="btn-ghost !py-1.5 text-xs" onClick={() => clearItems()}>
+                  <Trash2 className="h-3.5 w-3.5" /> Quitar todos
+                </button>
+              )}
               <button type="button" className="btn-primary !py-1.5 text-xs" disabled={!items.length || busy} onClick={() => void convertAll()}>
                 <Wand2 className="h-3.5 w-3.5" /> Convertir todo
               </button>
@@ -272,13 +277,20 @@ export function ConvertView() {
                           <RotateCw className="h-3.5 w-3.5" /> Convertir
                         </button>
                       )}
+                      <button
+                        type="button"
+                        className="rounded-lg p-1.5 text-slate-400 transition hover:bg-red-500/15 hover:text-red-300 disabled:opacity-30 disabled:hover:bg-transparent disabled:hover:text-slate-400"
+                        disabled={!!it.progressLabel}
+                        title={it.progressLabel ? 'Se está convirtiendo: detén la conversión para quitarlo' : 'Quitar de la cola'}
+                        aria-label={`Quitar ${it.file.name} de la cola`}
+                        onClick={() => removeItem(it.id)}
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
                     </div>
                   );
                 })}
               </div>
-              {items.some((i) => i.output) && (
-                <p className="mt-3 text-[11px] text-slate-500">Recomendación: vuelve a pasar el QC sobre el archivo convertido antes de programarlo (arrástralo a la pestaña QC).</p>
-              )}
             </>
           ) : (
             <Empty
