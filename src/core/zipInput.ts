@@ -81,7 +81,7 @@ async function expandOne(zipFile: Blob, zipName: string, base: string, kinds: { 
     const name = parts.pop() ?? e.name;
     // ZIP dentro del ZIP (pasa cuando comprimen una carpeta que ya traía un ZIP).
     if (/\.zip$/i.test(name) && depth < 2) {
-      await expandOne(await e.async('blob'), name, join(base, ...parts, name.replace(/\.zip$/i, '')), kinds, depth + 1, out, skipped);
+      await expandOne(await e.async('blob'), name, join(base, ...parts), kinds, depth + 1, out, skipped);
       continue;
     }
     const ok = (kinds.image && isImageName(name)) || (kinds.video && isVideoName(name));
@@ -108,7 +108,7 @@ export async function expandInputs(files: File[], kinds: { image: boolean; video
       const out: InputItem[] = [];
       const skipped: string[] = [];
       try {
-        await expandOne(f, f.name, join(relDir(f), f.name.replace(/\.zip$/i, '')), kinds, 0, out, skipped);
+        await expandOne(f, f.name, relDir(f), kinds, 0, out, skipped);
       } catch (err) {
         messages.push({ text: zipError(f.name, err), kind: 'error' });
         continue;
@@ -139,5 +139,11 @@ export function outputDirs(paths: (string | undefined)[]): { root: string; dirs:
     const first = segs[0];
     while (n < first.length && segs.every((s) => s.length > n && s[n] === first[n])) n++;
   }
-  return { root: segs[0]?.slice(0, n).join('/') ?? '', dirs: segs.map((s) => s.slice(n).join('/')) };
+  const root = segs[0]?.slice(0, n).join('/') ?? '';
+  let dirs = segs.map((s) => s.slice(n).join('/'));
+  // Subcarpetas solo si alguna agrupa varios artes; si cada arte venía en su propia carpeta, van todos juntos.
+  const count = new Map<string, number>();
+  for (const d of dirs) if (d) count.set(d, (count.get(d) ?? 0) + 1);
+  if (![...count.values()].some((c) => c > 1)) dirs = dirs.map(() => '');
+  return { root, dirs };
 }
