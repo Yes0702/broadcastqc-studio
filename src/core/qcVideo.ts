@@ -80,7 +80,8 @@ export async function runFullVideoQC(
       const step = dur > 0 ? dur / SAMPLE_COUNT : 1;
       const offset = step / 2;
       // Negro "sucio" (con ruido o rayitas tenues de la exportación) también es negro en pantalla:
-      // un píxel cuenta como negro hasta ~20 % de brillo y basta con el 95 % del cuadro.
+      // un píxel cuenta como negro hasta ~20 % de brillo, pero tiene que ser TODO el cuadro (99.8 %):
+      // un logo, letras o líneas sobre fondo negro no cuentan como negro.
       const pixTh = Math.max(0.15, thresholds.blackPixelThreshold).toFixed(2);
 
       // En un hilo, la salida de capturas dentro del mismo pase deja al motor pegado (se acumulan
@@ -88,7 +89,7 @@ export async function runFullVideoQC(
       const separateSamples = light || engine.threadArgs()[1] === '1';
       const graph: string[] = [
         separateSamples ? `[0:v:0]split=2[q][t]` : `[0:v:0]split=3[q][t][s]`,
-        `[q]vfrdet,fps=10,scale=${qw}:-2:flags=fast_bilinear,blackdetect=d=${thresholds.blackMinSec}:pix_th=${pixTh}:pic_th=0.95,freezedetect=n=${thresholds.freezeNoiseDb}dB:d=${thresholds.freezeMinSec}[qo]`,
+        `[q]vfrdet,fps=10,scale=${qw}:-2:flags=fast_bilinear,blackdetect=d=${thresholds.blackMinSec}:pix_th=${pixTh}:pic_th=0.998,freezedetect=n=${thresholds.freezeNoiseDb}dB:d=${thresholds.freezeMinSec}[qo]`,
         `[t]scale=${tw}:${th}:flags=area,format=gray[to]`,
         ...(separateSamples ? [] : [`[s]select='gte(t\\,${offset.toFixed(3)})*(isnan(prev_selected_t)+gte(t-prev_selected_t\\,${(step * 0.98).toFixed(3)}))',scale=480:-2[so]`]),
       ];

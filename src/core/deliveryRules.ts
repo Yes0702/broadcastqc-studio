@@ -196,8 +196,10 @@ export function checkDelivery(
       screenName = cleanText(parsed.description.trim().slice(folderInfo.campaign.trim().length));
     }
   } else if (noMark) {
-    const sp = splitScreen(noMark[3].trim(), formats);
-    campaign = sp.campaign || noMark[3].trim();
+    // "TEMPORADA ESCOLAR 200×800": la medida suelta al final no es parte de la campaña (va en la marcación).
+    const desc = noMark[3].trim().replace(/[\s_-]*\(?\s*\d{2,5}\s*[xX×]\s*\d{2,5}\s*\)?$/, '').trim() || noMark[3].trim();
+    const sp = splitScreen(desc, formats);
+    campaign = sp.campaign || desc;
     screenName = sp.screen?.name;
   } else {
     campaign = folderInfo?.campaign;

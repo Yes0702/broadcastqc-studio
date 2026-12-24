@@ -21,6 +21,8 @@ export interface FastVideoScan {
   close: () => void;
 }
 
+/** Parte del cuadro que debe estar en negro para contarlo como negro (casi el 100 %, deja margen al ruido de compresión). */
+const BLACK_RATIO = 0.998;
 const lumaOf = (d: Uint8ClampedArray, out: Uint8Array) => {
   for (let i = 0, j = 0; j < out.length; i += 4, j++) out[j] = (54 * d[i] + 183 * d[i + 1] + 19 * d[i + 2]) >> 8;
 };
@@ -212,7 +214,8 @@ export async function scanVideoFast(
       const th8 = yp ? 16 + (pixTh / 255) * 219 : pixTh;
       let dark = 0;
       for (let i = 0; i < qLuma.length; i++) if (qLuma[i] <= th8) dark++;
-      const isBlack = dark / qLuma.length >= 0.95;
+      // Negro total: prácticamente todo el cuadro (99.8 %). Un logo, letras o líneas sobre fondo negro no es negro.
+      const isBlack = dark / qLuma.length >= BLACK_RATIO;
       if (isBlack && blackStart === null) blackStart = t;
       if (!isBlack && blackStart !== null) {
         if (t - blackStart >= thresholds.blackMinSec) black.push({ start: blackStart, end: t, duration: t - blackStart });
