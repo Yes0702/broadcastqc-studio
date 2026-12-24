@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { Building2, FileCheck2, Images, Tags, Wand2 } from 'lucide-react';
+import { Activity, Building2, FileCheck2, Images, Tags, Wand2 } from 'lucide-react';
 import { ROLE_TABS, setTab, useStore, type Tab } from './store';
 import { NamingView } from './components/NamingView';
 import { ValidateView } from './components/ValidateView';
@@ -8,6 +8,7 @@ import { Header } from './components/Header';
 import { ConvertView } from './components/ConvertView';
 import { ImageBatchView } from './components/ImageBatchView';
 import { Toasts } from './components/Toasts';
+import { NetworkView } from './components/NetworkView';
 
 const TABS: { id: Tab; label: string; short: string; icon: ReactNode }[] = [
   { id: 'naming', label: 'Preparar y nombrar', short: 'Nombrar', icon: <Tags className="h-5 w-5" /> },
@@ -15,6 +16,7 @@ const TABS: { id: Tab; label: string; short: string; icon: ReactNode }[] = [
   { id: 'convert', label: 'Convertir video', short: 'Convertir', icon: <Wand2 className="h-5 w-5" /> },
   { id: 'images', label: 'Imágenes en lote', short: 'Imágenes', icon: <Images className="h-5 w-5" /> },
   { id: 'clients', label: 'Clientes y pantallas', short: 'Clientes', icon: <Building2 className="h-5 w-5" /> },
+  { id: 'network', label: 'Estado de la red', short: 'Red', icon: <Activity className="h-5 w-5" /> },
 ];
 
 export default function App() {
@@ -62,6 +64,9 @@ export default function App() {
         </div>
         <div hidden={tab !== 'images'}>
           <ImageBatchView />
+        </div>
+        <div hidden={tab !== 'network'}>
+          <NetworkView />
         </div>
       </main>
 

@@ -20,12 +20,12 @@ import { techQC } from './core/techQC';
 import { blackBars, blackBarsIssues, lumaMap } from './core/takeoverCheck';
 import { extractFrame } from './core/convert';
 
-export type Tab = 'naming' | 'validate' | 'convert' | 'images' | 'clients';
+export type Tab = 'naming' | 'validate' | 'convert' | 'images' | 'clients' | 'network';
 export type Role = 'ejecutivo' | 'programador';
 
 export const ROLE_TABS: Record<Role, Tab[]> = {
   ejecutivo: ['naming', 'clients'],
-  programador: ['validate', 'convert', 'images', 'clients'],
+  programador: ['validate', 'convert', 'images', 'clients', 'network'],
 };
 
 export interface Toast {
