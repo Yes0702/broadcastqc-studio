@@ -121,7 +121,7 @@ export function NetworkView() {
   const rows = useMemo(() => {
     const t = q.trim().toUpperCase();
     return scope
-      .filter((p) => (!level || p.level === level) && (!t || `${p.name} ${p.id} ${p.client} ${p.site} ${p.version}`.toUpperCase().includes(t)))
+      .filter((p) => (!level || p.level === level) && (!t || `${p.name} ${p.client} ${p.site} ${p.version}`.toUpperCase().includes(t)))
       .sort((a, b) => (b.lastMin ?? 1e12) - (a.lastMin ?? 1e12));
   }, [scope, level, q]);
 
@@ -167,7 +167,7 @@ export function NetworkView() {
     const lines = [`Pantallas en nivel crítico (más de ${th.criticalDays} días sin reportar) · ${report?.generatedOn || new Date(report?.loadedAt ?? 0).toLocaleString('es-CO')}`, ''];
     for (const [c, list] of groups) {
       lines.push(`${c} (${list.length})`);
-      for (const p of list) lines.push(`- ${p.name} · ${statusEs(p.status)} · sin reportar ${agoEs(p.lastMin)} · ID ${p.id}`);
+      for (const p of list) lines.push(`- ${p.name} · ${statusEs(p.status)} · sin reportar ${agoEs(p.lastMin)}`);
       lines.push('');
     }
     await navigator.clipboard.writeText(lines.join('\n'));
@@ -245,7 +245,7 @@ export function NetworkView() {
           <div className="flex gap-2">
             <span className="relative flex-1">
               <Search className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-500" />
-              <input className="input py-1.5 pl-7" placeholder="Player, ID, versión…" value={q} onChange={(e) => setQ(e.target.value)} />
+              <input className="input py-1.5 pl-7" placeholder="Player, cliente, versión…" value={q} onChange={(e) => setQ(e.target.value)} />
             </span>
             <button className={`btn-ghost py-1.5 ${onlyTable ? 'border-accent/60 text-cyan-200' : ''}`} onClick={() => setOnlyTable(!onlyTable)} disabled={!report}>
               {onlyTable ? 'Ver todo' : 'Ver solo la tabla'}
@@ -388,7 +388,7 @@ export function NetworkView() {
                   <table className="w-full text-left text-[11px]">
                     <thead className="sticky top-0 z-10 bg-ink-900 text-[10px] font-semibold text-slate-300">
                       <tr className="border-b border-white/10">
-                        {['Cliente', 'Carpeta', 'Player ID', 'Player Name', 'Status', 'Nivel', 'Last Poll', 'Version'].map((h) => (
+                        {['Cliente', 'Carpeta', 'Player Name', 'Status', 'Nivel', 'Last Poll', 'Version'].map((h) => (
                           <th key={h} className="whitespace-nowrap px-2 py-1.5">
                             {h}
                           </th>
@@ -400,7 +400,6 @@ export function NetworkView() {
                         <tr key={p.id} className="border-b border-white/[0.04] hover:bg-white/[0.03]">
                           <td className="whitespace-nowrap px-2 py-1 text-slate-200">{p.client}</td>
                           <td className="whitespace-nowrap px-2 py-1 text-slate-400">{p.site}</td>
-                          <td className="px-2 py-1 font-mono text-slate-400">{p.id}</td>
                           <td className="min-w-[260px] max-w-[460px] px-2 py-1 text-slate-200">{p.name}</td>
                           <td className="whitespace-nowrap px-2 py-1 text-slate-300">{p.status}</td>
                           <td className="px-1 py-0.5">
@@ -514,9 +513,9 @@ function SideBtn({ name, total, crit, active, onClick }: { name: string; total: 
 }
 
 function csvBlob(list: Row[]): Blob {
-  const head = ['Cliente', 'País', 'Carpeta', 'Player ID', 'Player Name', 'Status', 'Nivel', 'Last Poll', 'Sin reportar', 'Version'];
+  const head = ['Cliente', 'País', 'Carpeta', 'Player Name', 'Status', 'Nivel', 'Last Poll', 'Sin reportar', 'Version'];
   const esc = (v: string) => (/[;"\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
-  const body = list.map((p) => [p.client, p.country, p.site, p.id, p.name, p.status, LEVEL_LABEL[p.level], p.lastPoll, agoEs(p.lastMin), p.version].map(esc).join(';'));
+  const body = list.map((p) => [p.client, p.country, p.site, p.name, p.status, LEVEL_LABEL[p.level], p.lastPoll, agoEs(p.lastMin), p.version].map(esc).join(';'));
   return new Blob(['\uFEFF' + [head.join(';'), ...body].join('\r\n')], { type: 'text/csv;charset=utf-8' });
 }
 
