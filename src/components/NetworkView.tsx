@@ -10,8 +10,11 @@ import {
   DEFAULT_THRESHOLDS,
   LEVEL_LABEL,
   levelOf,
+  generatedDate,
+  loadPublishedReport,
   loadReports,
   parseNetworkCsv,
+  readText,
   readNetworkPdf,
   saveReports,
   statusEs,
@@ -57,9 +60,16 @@ export function NetworkView() {
   const [onlyTable, setOnlyTable] = useState(false);
 
   useEffect(() => {
-    void loadReports().then(({ current, previous }) => {
-      if (current) setReport(current);
-      if (previous) setPrevious(previous);
+    // Se muestra el reporte más nuevo: el que se subió en este equipo o el publicado en la app.
+    void Promise.all([loadReports(), loadPublishedReport()]).then(([{ current, previous }, published]) => {
+      const pubNewer = published && (!current || generatedDate(published) > generatedDate(current));
+      if (pubNewer) {
+        setReport(published);
+        setPrevious(current && current.generatedOn !== published.generatedOn ? current : previous);
+      } else {
+        if (current) setReport(current);
+        if (previous) setPrevious(previous);
+      }
     });
   }, []);
   useEffect(() => localStorage.setItem(TH_KEY, JSON.stringify(th)), [th]);
@@ -73,7 +83,7 @@ export function NetworkView() {
     try {
       const r = /\.pdf$/i.test(f.name)
         ? await readNetworkPdf(f, (p) => setBusy(p))
-        : { ...parseNetworkCsv(await f.text(), (name) => guessClient(name.replace(/_/g, ' '), clients)?.code ?? ''), fileName: f.name, loadedAt: Date.now() };
+        : { ...parseNetworkCsv(await readText(f), (name) => guessClient(name.replace(/_/g, ' '), clients)?.code ?? ''), fileName: f.name, loadedAt: Date.now() };
       if (!r.players.length) throw new Error('El archivo no trae players.');
       const prev = report && report.fileName !== r.fileName ? report : previous;
       setPrevious(prev);
@@ -217,11 +227,18 @@ export function NetworkView() {
               <Upload className="h-4 w-4" /> Seleccionar archivo
             </button>
             <span className="min-w-0 truncate text-xs text-slate-400">
-              {report
-                ? `${report.fileName}: ${all.length.toLocaleString('es-CO')} filas, ${clientStats.length} clientes${report.generatedOn ? ` · generado ${report.generatedOn}` : ''}`
-                : 'Ningún archivo'}
+              {report ? `${report.fileName}: ${all.length.toLocaleString('es-CO')} filas, ${clientStats.length} clientes` : 'Ningún archivo'}
             </span>
           </div>
+          {report && (
+            <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
+              <span className="rounded-md border border-amber-400/40 bg-amber-400/10 px-2 py-0.5 font-semibold text-amber-200">
+                Reporte del {report.generatedOn || new Date(report.loadedAt).toLocaleString('es-CO')}
+              </span>
+              <span className="text-slate-500">{report.loadedAt ? 'subido en este equipo' : 'publicado en la app'}</span>
+              {report.summary && <span className="text-slate-500"> Salud de la red según Broadsign: {report.summary.health} %</span>}
+            </div>
+          )}
         </div>
         <div className="glass p-3">
           <div className="label">Buscar en la tabla</div>

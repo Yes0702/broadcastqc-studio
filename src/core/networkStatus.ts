@@ -135,7 +135,10 @@ const COUNTRIES = new Set([
 
 /** "TRIANGULO in BOG : TERPEL : CLIENTES ACTIVOS : INSTITUCIONAL : COLOMBIA : RED ENMEDIO : (Root)" */
 export function folderInfo(folderLine: string): { site: string; country: string; client: string; path: string } {
-  const raw = folderLine.replace(/^Folder\s+/i, '').trim();
+  const raw = folderLine
+    .replace(/\s+/g, ' ')
+    .replace(/^Folder\s+/i, '')
+    .trim();
   const i = raw.indexOf(' in ');
   const site = (i >= 0 ? raw.slice(0, i) : raw).trim();
   const rest = i >= 0 ? raw.slice(i + 4) : '';
@@ -313,7 +316,7 @@ export function parsePdfPages(pages: PdfItem[][]): Omit<NetReport, 'fileName' | 
           if (!lastPoll) lastPoll = rest;
         }
         // Sin país en la carpeta (p. ej. EVENTOS): se toma del nombre del player (…_COL_…).
-        const country = seg.folder.country || COUNTRY_CODE[name.match(/_(COL|CHI|ECU|PER|MEX|PAN|GUA)_/)?.[1] ?? ''] || '';
+        const country = seg.folder.country || countryFromName(name);
         players.push({
           id: get('id'),
           name,
@@ -387,32 +390,69 @@ function splitCsv(text: string): string[][] {
   return rows;
 }
 
-export function parseNetworkCsv(text: string, guessClient: (playerName: string) => string): Omit<NetReport, 'fileName' | 'loadedAt'> {
+/** Lee el texto del archivo: Broadsign exporta el CSV en UTF-16; otros programas en UTF-8. */
+export async function readText(file: Blob): Promise<string> {
+  const buf = new Uint8Array(await file.arrayBuffer());
+  if (buf[0] === 0xff && buf[1] === 0xfe) return new TextDecoder('utf-16le').decode(buf);
+  if (buf[0] === 0xfe && buf[1] === 0xff) return new TextDecoder('utf-16be').decode(buf);
+  // UTF-16 sin BOM: la mitad de los bytes son ceros.
+  let zeros = 0;
+  for (let i = 1; i < Math.min(buf.length, 2000); i += 2) if (buf[i] === 0) zeros++;
+  if (zeros > 400) return new TextDecoder('utf-16le').decode(buf);
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(buf);
+  } catch {
+    return new TextDecoder('windows-1252').decode(buf);
+  }
+}
+
+/**
+ * CSV del "Network Status Report" de Broadsign (mismo contenido que el PDF):
+ * resumen arriba, y por cada carpeta una fila "Folder X in …", los títulos y los players.
+ * También acepta un CSV plano con una sola fila de títulos (Cliente / Carpeta opcionales).
+ */
+export function parseNetworkCsv(text: string, guessClient: (playerName: string) => string = () => ''): Omit<NetReport, 'fileName' | 'loadedAt'> {
   const rows = splitCsv(text.replace(/^\uFEFF/, ''));
-  const hi = rows.findIndex((r) => r.some((c) => /player\s*id/i.test(c)) && r.some((c) => /player\s*name|nombre/i.test(c)));
-  if (hi < 0) throw new Error('El CSV no tiene las columnas "Player ID" y "Player Name".');
-  const head = rows[hi].map((c) => c.trim().toLowerCase());
-  const col = (...res: RegExp[]) => head.findIndex((h) => res.some((re) => re.test(h)));
-  const c = {
-    id: col(/^player\s*id$/, /^id$/),
-    name: col(/^player\s*name$/, /^nombre/),
-    status: col(/^status$/, /^estado$/),
-    last: col(/last\s*poll/, /[uú]ltimo/),
-    next: col(/next\s*expected/, /pr[oó]ximo/),
-    version: col(/^version$/, /^versi[oó]n$/),
-    ip: col(/private\s*ip/, /^ip/),
-    client: col(/^cliente$/, /^client$/),
-    folder: col(/^folder$/, /^carpeta$/, /container/),
-    country: col(/^pa[ií]s$/, /^country$/),
-  };
-  const g = (r: string[], i: number) => (i >= 0 ? (r[i] ?? '').trim() : '');
   const players: NetPlayer[] = [];
-  for (const r of rows.slice(hi + 1)) {
+  const sum: Record<string, string> = {};
+  let folder: ReturnType<typeof folderInfo> | undefined;
+  let c: Record<string, number> | undefined;
+  const g = (r: string[], i: number | undefined) => (i !== undefined && i >= 0 ? (r[i] ?? '').replace(/\s+/g, ' ').trim() : '');
+
+  for (const r of rows) {
+    const first = (r[0] ?? '').replace(/\s+/g, ' ').trim();
+    if (!first) continue;
+    if (/^Folder\s/i.test(first)) {
+      folder = folderInfo(first);
+      continue;
+    }
+    const head = r.map((x) => x.replace(/\s+/g, ' ').trim().toLowerCase());
+    if (head.some((h) => /^player\s*id$/.test(h)) && head.some((h) => /player\s*name|^nombre/.test(h))) {
+      const col = (...res: RegExp[]) => head.findIndex((h) => res.some((re) => re.test(h)));
+      c = {
+        id: col(/^player\s*id$/),
+        name: col(/^player\s*name$/, /^nombre/),
+        status: col(/^status$/, /^estado$/),
+        last: col(/last\s*poll/, /[uú]ltimo/),
+        next: col(/next\s*expected/, /pr[oó]ximo/),
+        version: col(/^version$/, /^versi[oó]n$/),
+        ip: col(/private\s*ip/, /^ip/),
+        client: col(/^cliente$/, /^client$/),
+        folder: col(/^folder$/, /^carpeta$/, /container/),
+        country: col(/^pa[ií]s$/, /^country$/),
+      };
+      continue;
+    }
+    if (!c) {
+      // Resumen: "MIA Players:","1044"
+      if (/:$/.test(first)) sum[first.replace(/:$/, '').toLowerCase()] = g(r, 1);
+      continue;
+    }
     const id = g(r, c.id);
     const name = g(r, c.name);
-    if (!id && !name) continue;
+    if (!/^\d{3,}$/.test(id) && !name) continue;
     const folderText = g(r, c.folder);
-    const fi = folderText.includes(' : ') || /\sin\s/.test(folderText) ? folderInfo(folderText) : undefined;
+    const fi = folderText ? (/ : |\sin\s/.test(folderText) ? folderInfo(folderText) : { site: folderText, country: '', client: '', path: folderText }) : folder;
     const lastPoll = g(r, c.last);
     players.push({
       id,
@@ -423,13 +463,91 @@ export function parseNetworkCsv(text: string, guessClient: (playerName: string) 
       nextPoll: g(r, c.next),
       version: g(r, c.version),
       ip: g(r, c.ip),
-      country: g(r, c.country) || fi?.country || '',
+      country: g(r, c.country) || fi?.country || countryFromName(name),
       client: g(r, c.client) || fi?.client || guessClient(name) || '—',
-      site: fi?.site || folderText,
-      path: fi?.path || folderText,
+      site: fi?.site ?? '',
+      path: fi?.path ?? '',
     });
   }
-  return { source: 'csv', generatedOn: '', players };
+  const n = (k: string) => parseFloat((sum[k] ?? '').replace(',', '.'));
+  const summary = Number.isFinite(n('mia players')) ? { mia: n('mia players'), online: n('online players') || 0, offline: n('offline players') || 0, health: n('network health %') || 0 } : undefined;
+  return { source: 'csv', generatedOn: sum['generated on'] ?? '', summary, players };
+}
+
+/** "24/12/2026 10:18 a. m." → fecha (para saber cuál reporte es más nuevo). */
+export function generatedDate(r: Pick<NetReport, 'generatedOn' | 'loadedAt'>): number {
+  const m = r.generatedOn.replace(/\s+/g, ' ').match(/(\d{1,2})\/(\d{1,2})\/(\d{4})\s+(\d{1,2}):(\d{2})\s*([ap])?/i);
+  if (!m) return r.loadedAt;
+  let h = +m[4];
+  const ap = m[6]?.toLowerCase();
+  if (ap === 'p' && h < 12) h += 12;
+  if (ap === 'a' && h === 12) h = 0;
+  return new Date(+m[3], +m[2] - 1, +m[1], h, +m[5]).getTime();
+}
+
+export function countryFromName(name: string): string {
+  return COUNTRY_CODE[name.match(/_(COL|CHI|ECU|PER|MEX|PAN|GUA)_/)?.[1] ?? ''] ?? '';
+}
+
+/** Reporte publicado con la app (el más reciente que subió el equipo de programación). */
+export async function loadPublishedReport(): Promise<NetReport | undefined> {
+  try {
+    const res = await fetch(`./red/ultimo.json?v=${Date.now()}`, { cache: 'no-store' });
+    if (!res.ok) return undefined;
+    const j = (await res.json()) as PublishedReport;
+    return unpackReport(j);
+  } catch {
+    return undefined;
+  }
+}
+
+/** Formato compacto para publicar: carpetas sin repetir y sin direcciones MAC. */
+export interface PublishedReport {
+  fileName: string;
+  generatedOn: string;
+  summary?: NetReport['summary'];
+  folders: string[];
+  rows: [id: string, name: string, status: string, lastPoll: string, nextPoll: string, version: string, ip: string, folder: number][];
+}
+
+export function packReport(r: NetReport): PublishedReport {
+  const idx = new Map<string, number>();
+  const folders: string[] = [];
+  const rows = r.players.map((p) => {
+    const key = JSON.stringify([p.site, p.country, p.client, p.path]);
+    let i = idx.get(key);
+    if (i === undefined) {
+      i = folders.push(key) - 1;
+      idx.set(key, i);
+    }
+    return [p.id, p.name, p.status, p.lastPoll, p.nextPoll, p.version, p.ip, i] as PublishedReport['rows'][number];
+  });
+  return { fileName: r.fileName, generatedOn: r.generatedOn, summary: r.summary, folders, rows };
+}
+
+export function unpackReport(j: PublishedReport): NetReport {
+  const f = j.folders.map((k) => JSON.parse(k) as [string, string, string, string]);
+  return {
+    fileName: j.fileName,
+    source: 'csv',
+    generatedOn: j.generatedOn,
+    loadedAt: 0,
+    summary: j.summary,
+    players: j.rows.map(([id, name, status, lastPoll, nextPoll, version, ip, fi]) => ({
+      id,
+      name,
+      status,
+      lastPoll,
+      lastMin: pollMinutes(lastPoll),
+      nextPoll,
+      version,
+      ip,
+      site: f[fi][0],
+      country: f[fi][1],
+      client: f[fi][2],
+      path: f[fi][3],
+    })),
+  };
 }
 
 // ---------- Guardar en el equipo ----------
