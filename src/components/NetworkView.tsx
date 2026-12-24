@@ -35,9 +35,9 @@ const loadTh = (): NetThresholds => {
 
 // Celda de nivel con fondo de color, como en el tablero de conectividad.
 const LEVEL_CELL: Record<NetLevel, string> = {
-  critico: 'bg-red-600 text-white',
+  critico: 'bg-red-600 text-snow',
   alerta: 'bg-amber-500 text-ink-950',
-  habitual: 'bg-emerald-600/80 text-white',
+  habitual: 'bg-emerald-600/80 text-snow',
 };
 
 type Row = NetPlayer & { level: NetLevel };
@@ -498,7 +498,7 @@ function SideBtn({ name, total, crit, active, onClick }: { name: string; total: 
   return (
     <button
       onClick={onClick}
-      className={`flex w-full items-center gap-1.5 rounded px-2 py-1 text-left text-[11px] transition ${active ? 'bg-sky-500/80 text-white' : 'text-slate-300 hover:bg-white/[0.05]'}`}
+      className={`flex w-full items-center gap-1.5 rounded px-2 py-1 text-left text-[11px] transition ${active ? 'bg-sky-500/80 text-snow' : 'text-slate-300 hover:bg-white/[0.05]'}`}
     >
       <span className="min-w-0 flex-1 truncate" title={name}>
         {name}

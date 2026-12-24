@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Download, MonitorPlay, Loader2, AlertCircle } from 'lucide-react';
+import { Download, MonitorPlay, Loader2, AlertCircle, Moon, Sun } from 'lucide-react';
 import { useEngine, useStore, setRole } from '../store';
 import { Segmented } from './ui';
 import { isIOS } from '../core/device';
@@ -7,6 +7,27 @@ import { isIOS } from '../core/device';
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
   userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
+}
+
+const THEME_KEY = 'bqc.theme.v1';
+
+function ThemeButton() {
+  const [light, setLight] = useState(() => document.documentElement.classList.contains('light'));
+  useEffect(() => {
+    document.documentElement.classList.toggle('light', light);
+    document.querySelector('meta[name=theme-color]')?.setAttribute('content', light ? '#EEF2F7' : '#090D16');
+    try {
+      localStorage.setItem(THEME_KEY, light ? 'light' : 'dark');
+    } catch {
+      /* sin almacenamiento */
+    }
+  }, [light]);
+  return (
+    <button type="button" className="btn-ghost !px-2.5 !py-1.5 text-xs" onClick={() => setLight(!light)} title={light ? 'Cambiar a modo oscuro' : 'Cambiar a modo claro'} aria-label={light ? 'Modo oscuro' : 'Modo claro'}>
+      {light ? <Moon className="h-4 w-4" /> : <Sun className="h-4 w-4" />}
+      <span className="hidden md:inline">{light ? 'Oscuro' : 'Claro'}</span>
+    </button>
+  );
 }
 
 export function Header() {
@@ -63,6 +84,7 @@ export function Header() {
 
         <div className="ml-auto flex items-center gap-2">
           {engineChip}
+          <ThemeButton />
           {!standalone && installEvt && (
             <button
               type="button"
