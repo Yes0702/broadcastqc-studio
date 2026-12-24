@@ -367,7 +367,7 @@ export function ValidateView() {
     for (const r of rows) {
       const s = statusOf(r);
       const c = checks.get(r.id);
-      lines.push(`${s === 'approved' ? '✅' : s === 'warnings' ? '⚠️' : '❌'} ${curName(r)} — ${STATUS_LABEL[s]}`);
+      lines.push(`${s === 'approved' ? '✅' : s === 'warnings' ? '⚠️' : '🔎'} ${curName(r)} — ${STATUS_LABEL[s]}`);
       if (r.out) lines.push(`   Entregado en ${r.out.outW}×${r.out.outH} — ${r.out.note}`);
       issuesOf(r).filter((i) => i.severity !== 'info').forEach((i) => lines.push(`   • ${i.title}: ${i.detail}`));
       if (c?.suggestedName && c.suggestedName !== curName(r) && s !== 'approved') lines.push(`   → Debe llamarse: ${c.suggestedName}`);

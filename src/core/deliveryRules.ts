@@ -43,6 +43,9 @@ export function parseFolder(folder: string | undefined): { dateCode: string; cli
 }
 
 /** Cliente que se reconoce en un nombre libre ("kfc promo.jpg", "Juan Valdez_navidad.mp4"). */
+/** Nombre sin "CC" (centro comercial): "CIMENTO FONTANAR" y "CIMENTO CC FONTANAR" son el mismo cliente, sin aviso. */
+const withoutCC = (s: string) => norm(s).replace(/\bC C\b/g, 'CC').split(' ').filter((w) => w !== 'CC').join(' ');
+
 // El resultado solo depende del nombre y de la lista de clientes: se guarda por lista (se recalcula si la lista cambia).
 const guessCache = new WeakMap<Client[], Map<string, Client | undefined>>();
 
@@ -173,7 +176,7 @@ export function checkDelivery(
     issues.push(issue({ severity: 'warning', category: 'nomenclatura', title: 'Cliente incompleto', detail: `"${code}" puede ser ${starts.slice(0, 4).map((c) => c.code).join(', ')}${starts.length > 4 ? '…' : ''}: escribe el nombre completo del cliente.` }));
   } else if (code && !client) {
     issues.push(issue({ severity: 'warning', category: 'nomenclatura', title: `Cliente "${code}" no registrado`, detail: 'Agrégalo en Clientes y pantallas para validar sus medidas y reglas (fps, duraciones).' }));
-  } else if (client && code && code.trim().toUpperCase() !== client.code.toUpperCase()) {
+  } else if (client && code && code.trim().toUpperCase() !== client.code.toUpperCase() && withoutCC(code) !== withoutCC(client.code)) {
     issues.push(issue({ severity: 'warning', category: 'nomenclatura', title: starts.length === 1 ? 'Cliente incompleto' : 'Cliente escrito distinto', detail: starts.length === 1 ? `Dice "${code}" y el cliente es "${client.code}": falta parte del nombre. El nombre sugerido lo trae completo.` : `Dice "${code}" y el estándar es "${client.code}". Se reconoció, pero conviene unificar el nombre.`, fixable: true }));
   }
 

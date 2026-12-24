@@ -339,7 +339,7 @@ export function ClientsView() {
           </Card>
 
           <Card title="Tolerancia de medidas" icon={<Ruler className="h-4 w-4 text-accent" />}>
-            <Field label={`±${tol} px entre la medida marcada y la real`} hint="Los artes suelen llegar 1–2 px distintos a lo marcado. Más allá de esta tolerancia se rechaza.">
+            <Field label={`±${tol} px entre la medida marcada y la real`} hint="Los artes suelen llegar 1–2 px distintos a lo marcado. Más allá de esta tolerancia queda para validar.">
               <input type="range" min={0} max={20} value={tol} onChange={(e) => setTolerance(+e.target.value)} className="w-full" />
             </Field>
           </Card>

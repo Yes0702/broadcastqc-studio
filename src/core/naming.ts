@@ -144,10 +144,10 @@ export function clientKey(s: string): string {
 }
 
 function clientKeyRaw(s: string): string {
-  return norm(s)
-    .split(' ')
-    .map((w) => w.replace(/S$/, ''))
-    .join('');
+  const words = norm(s).replace(/\bC C\b/g, 'CC').split(' ');
+  // "CC" (centro comercial) no distingue al cliente: CIMENTO FONTANAR = CIMENTO CC FONTANAR.
+  const kept = words.filter((w) => w !== 'CC');
+  return (kept.length ? kept : words).map((w) => w.replace(/S$/, '')).join('');
 }
 
 export function dateCode(d: Date): string {

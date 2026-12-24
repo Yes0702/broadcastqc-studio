@@ -6,7 +6,7 @@ export const STATUS_LABEL: Record<QCStatus, string> = {
   analyzing: 'ANALIZANDO',
   approved: 'APROBADO',
   warnings: 'CON ADVERTENCIAS',
-  rejected: 'RECHAZADO',
+  rejected: 'VALIDAR',
   error: 'ERROR',
 };
 
@@ -15,7 +15,7 @@ const STATUS_EMOJI: Record<QCStatus, string> = {
   analyzing: '⏳',
   approved: '✅',
   warnings: '⚠️',
-  rejected: '❌',
+  rejected: '🔎',
   error: '⛔',
 };
 
