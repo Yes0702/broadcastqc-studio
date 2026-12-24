@@ -4,7 +4,7 @@
  */
 import type { Preset } from '../types';
 import { BUILT_IN_PRESETS } from '../presets/presets';
-import { parseName, requiredFpsFor, type Client } from './naming';
+import { parseName, requiredFpsFor, withinTolerance, type Client } from './naming';
 import { findClient } from './clients';
 
 /** Tasa de bits total de los videos para pantallas (kbps): 5000, como pide el equipo de programación. */
@@ -57,11 +57,31 @@ export function deliveryPreset(client: Client, w: number, h: number, fps: number
 }
 
 /** Objetivo automático de un archivo: por su nombre si sigue la nomenclatura; si no, por su propia medida. */
-export function autoPreset(fileName: string, clients: Client[], own: { width?: number; height?: number; fps?: number }): Preset {
+export function autoPreset(
+  fileName: string,
+  clients: Client[],
+  own: { width?: number; height?: number; fps?: number },
+  /**
+   * Al corregir o convertir: la pieza conserva sus píxeles y solo se lleva a la medida marcada si la
+   * diferencia está dentro de esta tolerancia (0 = nunca se cambia la medida). Sin esto (revisión), se usa la marcada.
+   */
+  opts?: { sizeTol?: number },
+): Preset {
   const parsed = parseName(fileName);
   const client = parsed ? findClient(clients, parsed.clientCode) : undefined;
-  if (parsed && client) return deliveryPreset({ ...client, requiredFps: requiredFpsFor(client, fileName, own.width, own.height) }, parsed.marked.width, parsed.marked.height, own.fps);
-  if (parsed) return screenPreset(`marcada-${parsed.marked.width}x${parsed.marked.height}`, `Medida marcada ${parsed.marked.width}×${parsed.marked.height}`, parsed.marked.width, parsed.marked.height, own.fps && own.fps > 0 ? Math.round(own.fps * 100) / 100 : 30);
+  let mw = parsed?.marked.width ?? 0;
+  let mh = parsed?.marked.height ?? 0;
+  let keptOwn = false;
+  if (parsed && opts?.sizeTol !== undefined && own.width && own.height && !withinTolerance(own.width, own.height, mw, mh, opts.sizeTol)) {
+    mw = own.width - (own.width % 2);
+    mh = own.height - (own.height % 2);
+    keptOwn = true;
+  }
+  if (parsed && client) {
+    const p = deliveryPreset({ ...client, requiredFps: requiredFpsFor(client, fileName, own.width, own.height) }, mw, mh, own.fps);
+    return keptOwn ? { ...p, name: `${client.code} ${mw}×${mh} (su medida)`, description: p.description.replace('Medida marcada', 'Su propia medida') } : p;
+  }
+  if (parsed) return screenPreset(`marcada-${mw}x${mh}`, keptOwn ? `Su medida ${mw}×${mh}` : `Medida marcada ${mw}×${mh}`, mw, mh, own.fps && own.fps > 0 ? Math.round(own.fps * 100) / 100 : 30);
   const w = own.width || 1920;
   const h = own.height || 1080;
   return screenPreset(`propia-${w}x${h}`, `Medida de la pieza ${w}×${h}`, w, h, own.fps && own.fps > 0 ? Math.round(own.fps * 100) / 100 : 30);

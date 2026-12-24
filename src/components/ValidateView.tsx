@@ -219,10 +219,11 @@ export function ValidateView() {
     return name;
   };
 
-  /** Corrige el video: medida marcada, fps del cliente, H.264 8 bits y tasa de bits para pantallas; luego lo vuelve a revisar. */
+  /** Corrige el video: su medida (o la marcada si está dentro de la tolerancia), fps del cliente, H.264 8 bits y tasa de bits para pantallas; luego lo vuelve a revisar. */
   const fixVideo = async (r: Row) => {
     if (!r.info || r.info.kind !== 'video') return;
-    let preset = autoPreset(curName(r), clients, { width: r.info.width, height: r.info.height, fps: r.info.fps });
+    // Conserva sus píxeles (takeovers incluidos); solo pasa a la medida marcada si está dentro de la tolerancia y el ajuste está activo.
+    let preset = autoPreset(curName(r), clients, { width: r.info.width, height: r.info.height, fps: r.info.fps }, { sizeTol: exactSize ? tol : 0 });
     const req = reqFps(r);
     preset.fps = targetFps(fpsChoice, r.info.fps, req);
     preset = fixBitrate(preset, r.info.probe?.totalBitrateKbps, withAudio && !!r.info.probe?.audio);
@@ -461,7 +462,7 @@ export function ValidateView() {
             )}
             <div className="mb-3 grid gap-1 sm:grid-cols-2">
               <Toggle checked={useSuggested} onChange={setUseSuggested} label="Usar el nombre sugerido en el ZIP" />
-              <Toggle checked={exactSize} onChange={(v) => { setExactSize(v); setRows((p) => p.map((r) => ({ ...r, out: undefined }))); }} label={`Ajustar imágenes a la medida marcada (±${tol} px)`} />
+              <Toggle checked={exactSize} onChange={(v) => { setExactSize(v); setRows((p) => p.map((r) => ({ ...r, out: undefined }))); }} label={`Ajustar a la medida marcada solo si difiere ±${tol} px (si no, conserva sus píxeles)`} />
               {rows.some((r) => r.info?.kind === 'video') && (
                 <FpsSelect
                   value={fpsChoice}

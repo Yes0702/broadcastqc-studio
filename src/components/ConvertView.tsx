@@ -16,7 +16,7 @@ import { campaignTitle, parseName } from '../core/naming';
 import { DropZone } from './DropZone';
 import { Card, Empty, Field, ProgressBar, Segmented, StatusIcon } from './ui';
 
-/** Objetivo de conversión de cada video: su medida marcada, los fps del cliente y la tasa de bits para pantallas. */
+/** Objetivo de conversión de cada video: su propia medida (la marcada solo si difiere dentro de la tolerancia; otra medida solo si se elige a mano), los fps del cliente y la tasa de bits para pantallas. */
 const targetOf = (it: MediaItem, clients: Client[], manual: ManualSettings, mode: ConvertMode, tol: number): Preset =>
   mode === 'estandar'
     ? standardTarget(it, clients, tol)
@@ -26,7 +26,7 @@ const targetOf = (it: MediaItem, clients: Client[], manual: ManualSettings, mode
             width: it.width ?? it.probe?.video?.width,
             height: it.height ?? it.probe?.video?.height,
             fps: it.probe?.video?.fps,
-          }),
+          }, { sizeTol: tol }),
         manual,
       );
 
@@ -261,7 +261,7 @@ export function ConvertView() {
           }}
           accept="video/*,.mov,.mkv,.mxf,.avi,.zip,application/zip,application/x-zip-compressed"
           title="Agregar videos a la cola"
-          subtitle={std ? 'Cada uno conserva su medida y orientación · 29.97 fps · 5000 kbps' : 'Cada uno a la medida de su nombre y los fps de su cliente'}
+          subtitle={std ? 'Cada uno conserva su medida y orientación · 29.97 fps · 5000 kbps' : 'Cada uno conserva sus píxeles (la medida se cambia solo si la eliges) · fps de su cliente · takeovers 15 fps'}
           compact
         />
         <Card
