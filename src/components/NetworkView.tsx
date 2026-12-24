@@ -11,6 +11,7 @@ import {
   LEVEL_LABEL,
   levelOf,
   generatedDate,
+  fetchFolderReport,
   loadPublishedReport,
   loadReports,
   parseNetworkCsv,
@@ -61,19 +62,37 @@ export function NetworkView() {
 
   useEffect(() => {
     // Se muestra el reporte más nuevo: el que se subió en este equipo o el publicado en la app.
-    void Promise.all([loadReports(), loadPublishedReport()]).then(([{ current, previous }, published]) => {
-      const pubNewer = published && (!current || generatedDate(published) > generatedDate(current));
-      if (pubNewer) {
-        setReport(published);
-        setPrevious(current && current.generatedOn !== published.generatedOn ? current : previous);
-      } else {
-        if (current) setReport(current);
-        if (previous) setPrevious(previous);
+    // Se muestra el reporte más nuevo: el de la carpeta compartida (versión OneDrive), el publicado o el subido en este equipo.
+    void (async () => {
+      const [{ current, previous }, published, folderFile] = await Promise.all([loadReports(), loadPublishedReport(), fetchFolderReport()]);
+      let fromFolder: NetReport | undefined;
+      if (folderFile) {
+        try {
+          fromFolder = { ...(await parseFile(folderFile)), origin: 'carpeta' };
+        } catch (e) {
+          setErr(`No se pudo leer "${folderFile.name}" de la carpeta Reporte de red: ${e instanceof Error ? e.message : String(e)}`);
+        } finally {
+          setBusy(null);
+        }
       }
-    });
+      const all = [fromFolder, published, current].filter((r): r is NetReport => !!r).sort((a, b) => generatedDate(b) - generatedDate(a));
+      if (!all.length) return;
+      const top = all[0];
+      setReport(top);
+      const older = all.find((r) => r.generatedOn !== top.generatedOn) ?? (top === current ? previous : undefined);
+      if (older) setPrevious(older);
+      // El de la carpeta queda guardado como último visto, para comparar mañana.
+      if (top === fromFolder && (!current || current.generatedOn !== top.generatedOn)) void saveReports(top, current ?? previous);
+    })();
   }, []);
   useEffect(() => localStorage.setItem(TH_KEY, JSON.stringify(th)), [th]);
   useEffect(() => setLimit(300), [country, client, level, q]);
+
+  async function parseFile(f: File): Promise<NetReport> {
+    return /\.pdf$/i.test(f.name)
+      ? await readNetworkPdf(f, (p) => setBusy(p))
+      : { ...parseNetworkCsv(await readText(f), (name) => guessClient(name.replace(/_/g, ' '), clients)?.code ?? ''), fileName: f.name, loadedAt: Date.now() };
+  }
 
   const load = async (files: File[]) => {
     const f = files.find((x) => /\.(pdf|csv|txt)$/i.test(x.name));
@@ -81,9 +100,7 @@ export function NetworkView() {
     setBusy(0);
     setErr('');
     try {
-      const r = /\.pdf$/i.test(f.name)
-        ? await readNetworkPdf(f, (p) => setBusy(p))
-        : { ...parseNetworkCsv(await readText(f), (name) => guessClient(name.replace(/_/g, ' '), clients)?.code ?? ''), fileName: f.name, loadedAt: Date.now() };
+      const r: NetReport = { ...(await parseFile(f)), origin: 'equipo' };
       if (!r.players.length) throw new Error('El archivo no trae players.');
       const prev = report && report.fileName !== r.fileName ? report : previous;
       setPrevious(prev);
@@ -235,7 +252,7 @@ export function NetworkView() {
               <span className="rounded-md border border-amber-400/40 bg-amber-400/10 px-2 py-0.5 font-semibold text-amber-200">
                 Reporte del {report.generatedOn || new Date(report.loadedAt).toLocaleString('es-CO')}
               </span>
-              <span className="text-slate-500">{report.loadedAt ? 'subido en este equipo' : 'publicado en la app'}</span>
+              <span className="text-slate-500">{report.origin === 'carpeta' ? 'de la carpeta compartida (Reporte de red)' : report.loadedAt ? 'subido en este equipo' : 'publicado en la app'}</span>
               {report.summary && <span className="text-slate-500"> Salud de la red según Broadsign: {report.summary.health} %</span>}
             </div>
           )}

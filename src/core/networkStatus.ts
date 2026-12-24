@@ -25,6 +25,8 @@ export interface NetReport {
   source: 'pdf' | 'csv';
   generatedOn: string;
   loadedAt: number;
+  /** De dónde salió: subido en este equipo o tomado de la carpeta compartida (versión OneDrive). */
+  origin?: 'equipo' | 'carpeta';
   /** Resumen que trae el propio PDF (si viene). */
   summary?: { mia: number; online: number; offline: number; health: number };
   players: NetPlayer[];
@@ -487,6 +489,23 @@ export function generatedDate(r: Pick<NetReport, 'generatedOn' | 'loadedAt'>): n
 
 export function countryFromName(name: string): string {
   return COUNTRY_CODE[name.match(/_(COL|CHI|ECU|PER|MEX|PAN|GUA)_/)?.[1] ?? ''] ?? '';
+}
+
+/**
+ * Versión OneDrive: el servidor local entrega el reporte más reciente de la carpeta "Reporte de red".
+ * En la página web no existe (responde 404) y no pasa nada.
+ */
+export async function fetchFolderReport(): Promise<File | undefined> {
+  try {
+    const res = await fetch(`./__reporte?v=${Date.now()}`, { cache: 'no-store' });
+    // Solo el servidor de la versión OneDrive manda este encabezado (otro servidor podría devolver la página).
+    const header = res.headers.get('X-File-Name');
+    if (!res.ok || !header) return undefined;
+    const name = decodeURIComponent(header);
+    return new File([await res.blob()], name);
+  } catch {
+    return undefined;
+  }
 }
 
 /** Reporte publicado con la app (el más reciente que subió el equipo de programación). */
