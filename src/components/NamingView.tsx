@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { expandInputs } from '../core/zipInput';
 import { Archive, ChevronDown, ChevronUp, Copy, FileSignature, Loader2, Trash2, Wand2, Lightbulb, Download, ScanSearch } from 'lucide-react';
 import type { QCIssue } from '../types';
 import { autoPreset, deliveryPreset, fixBitrate } from '../core/autoPreset';
@@ -13,7 +14,7 @@ import { brandCheck, deliveryBrandIssues, deliverySuspects, readArtText, suspect
 import { FpsSelect, fpsChoiceIssue, ruleFps, targetFps } from './FpsSelect';
 import { isHeavyForDevice } from '../core/device';
 import { isTakeover, buildName, cleanDesc, dateCode, findScreenInText, formatDateEs, markingText, matchFormats, namedFormats, norm, requiredFpsFor, splitExt, withinTolerance, type Client } from '../core/naming';
-import { readMediaInfo, isImageName, isVideoName, type MediaInfo } from '../core/mediaInfo';
+import { readMediaInfo, type MediaInfo } from '../core/mediaInfo';
 import { checkDelivery } from '../core/deliveryRules';
 import { convertVideo, stripAudio } from '../core/convert';
 import { buildZip } from '../core/imageBatch';
@@ -160,8 +161,9 @@ export function NamingView() {
   }, [withAudio]);
 
   const addFiles = async (files: File[]) => {
-    const ok = files.filter((f) => isImageName(f.name, f.type) || isVideoName(f.name, f.type));
-    if (ok.length < files.length) toast(`${files.length - ok.length} archivo(s) ignorado(s): no son imagen ni video.`, 'warn');
+    const { items: got, messages } = await expandInputs(files, { image: true, video: true });
+    for (const m of messages) toast(m.text, m.kind);
+    const ok = got.map((x) => x.file);
     const newRows: Row[] = ok.map((file) => ({ id: uid(), file, loading: true, screen: '' }));
     setRows((prev) => [...prev, ...newRows]);
     for (const r of newRows) {
@@ -400,7 +402,7 @@ export function NamingView() {
       </div>
 
       <div className="min-w-0 space-y-4">
-        <DropZone onFiles={(f) => void addFiles(f)} accept="image/*,video/*,.mov,.mkv" title="Arrastra las piezas que vas a enviar" subtitle="Se leen las medidas reales y los fps; se propone pantalla y nombre." compact={rows.length > 0} />
+        <DropZone onFiles={(f) => void addFiles(f)} accept="image/*,video/*,.mov,.mkv,.zip,application/zip,application/x-zip-compressed" title="Arrastra las piezas que vas a enviar" subtitle="Se leen las medidas reales y los fps; se propone pantalla y nombre." compact={rows.length > 0} />
         <Card
           title={`Piezas (${rows.length})`}
           icon={<Archive className="h-4 w-4 text-accent" />}

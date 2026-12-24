@@ -11,6 +11,7 @@ import type { Client } from '../core/naming';
 import { estimateOutputBytes, type EncodeSpeed } from '../core/convert';
 import { downloadBlob, formatBytes, formatTime } from '../core/format';
 import { buildZip } from '../core/imageBatch';
+import { expandInputs } from '../core/zipInput';
 import { campaignTitle, parseName } from '../core/naming';
 import { DropZone } from './DropZone';
 import { Card, Empty, Field, ProgressBar, Segmented, StatusIcon } from './ui';
@@ -253,8 +254,12 @@ export function ConvertView() {
 
       <div className="min-w-0 space-y-4">
         <DropZone
-          onFiles={(f) => void addFiles(f)}
-          accept="video/*,.mov,.mkv,.mxf,.avi"
+          onFiles={async (f) => {
+            const { items: got, messages } = await expandInputs(f, { image: false, video: true });
+            for (const m of messages) toast(m.text, m.kind);
+            if (got.length) void addFiles(got.map((x) => x.file));
+          }}
+          accept="video/*,.mov,.mkv,.mxf,.avi,.zip,application/zip,application/x-zip-compressed"
           title="Agregar videos a la cola"
           subtitle={std ? 'Cada uno conserva su medida y orientación · 29.97 fps · 5000 kbps' : 'Cada uno a la medida de su nombre y los fps de su cliente'}
           compact

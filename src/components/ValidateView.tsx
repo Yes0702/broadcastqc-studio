@@ -1,9 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import JSZip from 'jszip';
 import { Archive, ClipboardCheck, Copy, Download, Loader2, Pencil, RotateCcw, Save, ScanSearch, ShieldCheck, Trash2, UserPlus, Wand2 } from 'lucide-react';
 import type { QCIssue, QCStatus } from '../types';
 import { checkDelivery, guessClient, parseFolder, type DeliveryCheck } from '../core/deliveryRules';
-import { readMediaInfo, isImageName, isVideoName, type MediaInfo } from '../core/mediaInfo';
+import { readMediaInfo, type MediaInfo } from '../core/mediaInfo';
 import { convertVideo, stripAudio } from '../core/convert';
 import { autoPreset, fixBitrate } from '../core/autoPreset';
 import { techQC, verifyFixed } from '../core/techQC';
@@ -18,6 +17,7 @@ import { FpsSelect, fpsChoiceIssue, ruleFps, targetFps } from './FpsSelect';
 import { isHeavyForDevice } from '../core/device';
 import { prepareOutput, type OutputResult, type ValidationEntry } from '../core/deliveryExport';
 import { buildZip } from '../core/imageBatch';
+import { expandInputs } from '../core/zipInput';
 import { statusFromIssues } from '../core/qcRules';
 import { campaignTitle, formatDateEs, isTakeover, requiredFpsFor } from '../core/naming';
 import { newClient } from '../core/clients';
@@ -61,22 +61,6 @@ interface Row {
 
 const curName = (r: Row) => r.rename ?? r.file.name;
 
-const ZIP_WARN_BYTES = 600 * 1024 * 1024;
-
-async function expandZip(zipFile: File): Promise<{ file: File; folder?: string }[]> {
-  const zip = await JSZip.loadAsync(zipFile);
-  const out: { file: File; folder?: string }[] = [];
-  const entries = Object.values(zip.files).filter((e) => !e.dir && !/(^|\/)(__MACOSX|\.DS_Store)/.test(e.name));
-  for (const e of entries) {
-    const parts = e.name.split('/');
-    const name = parts.pop() ?? e.name;
-    if (!isImageName(name) && !isVideoName(name)) continue;
-    const blob = await e.async('blob');
-    const type = isVideoName(name) ? 'video/mp4' : /\.png$/i.test(name) ? 'image/png' : /\.webp$/i.test(name) ? 'image/webp' : 'image/jpeg';
-    out.push({ file: new File([blob], name, { type }), folder: parts.pop() ?? zipFile.name.replace(/\.zip$/i, '') });
-  }
-  return out;
-}
 
 export function ValidateView() {
   const clients = useStore((s) => s.clients);
@@ -199,17 +183,8 @@ export function ValidateView() {
   }, [withAudio]);
 
   const addFiles = async (files: File[]) => {
-    const expanded: { file: File; folder?: string }[] = [];
-    for (const f of files) {
-      if (/\.zip$/i.test(f.name)) {
-        if (f.size > ZIP_WARN_BYTES) toast(`"${f.name}" es muy grande: descomprimirlo en el navegador puede agotar la memoria.`, 'warn');
-        try {
-          expanded.push(...(await expandZip(f)));
-        } catch (err) {
-          toast(`No se pudo abrir "${f.name}": ${err instanceof Error ? err.message : String(err)}`, 'error');
-        }
-      } else if (isImageName(f.name, f.type) || isVideoName(f.name, f.type)) expanded.push({ file: f });
-    }
+    const { items: expanded, messages } = await expandInputs(files, { image: true, video: true });
+    for (const m of messages) toast(m.text, m.kind);
     const newRows: Row[] = expanded.map((x) => ({ id: uid(), file: x.file, folder: x.folder, loading: true }));
     setRows((prev) => [...prev, ...newRows]);
     for (const r of newRows) {
@@ -392,7 +367,7 @@ export function ValidateView() {
     <div className="space-y-4">
       <DropZone
         onFiles={(f) => void addFiles(f)}
-        accept="image/*,video/*,.zip,.mov,.mkv"
+        accept="image/*,video/*,.zip,.mov,.mkv,application/zip,application/x-zip-compressed"
         title="Arrastra la entrega del ejecutivo (archivos o ZIP)"
         subtitle="Se valida el nombre, la medida real (±tolerancia), los fps del cliente y la calidad de cada arte: negros, congelados, códec, tasa de bits…"
         compact={rows.length > 0}
