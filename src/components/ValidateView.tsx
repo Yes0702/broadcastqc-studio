@@ -17,7 +17,7 @@ import { FpsSelect, fpsChoiceIssue, ruleFps, targetFps } from './FpsSelect';
 import { isHeavyForDevice } from '../core/device';
 import { prepareOutput, type OutputResult, type ValidationEntry } from '../core/deliveryExport';
 import { buildZip } from '../core/imageBatch';
-import { expandInputs } from '../core/zipInput';
+import { expandInputs, outputDirs } from '../core/zipInput';
 import { statusFromIssues } from '../core/qcRules';
 import { campaignTitle, formatDateEs, isTakeover, requiredFpsFor } from '../core/naming';
 import { newClient } from '../core/clients';
@@ -31,6 +31,8 @@ interface Row {
   id: string;
   file: File;
   folder?: string;
+  /** Carpetas con que se cargó, para devolverlo igual. */
+  path?: string;
   info?: MediaInfo;
   loading: boolean;
   fixed?: { blob: Blob; fps: number; audio: boolean; width: number; height: number };
@@ -185,7 +187,9 @@ export function ValidateView() {
   const addFiles = async (files: File[]) => {
     const { items: expanded, messages } = await expandInputs(files, { image: true, video: true });
     for (const m of messages) toast(m.text, m.kind);
-    const newRows: Row[] = expanded.map((x) => ({ id: uid(), file: x.file, folder: x.folder, loading: true }));
+    // La carpeta de campaña más cercana (AAMMDD_CLIENTE_…) da el cliente y la campaña aunque el arte esté en una subcarpeta.
+    const campFolder = (x: { folder?: string; path?: string }) => (x.path ?? '').split('/').filter(Boolean).reverse().find((seg) => parseFolder(seg)) ?? x.folder;
+    const newRows: Row[] = expanded.map((x) => ({ id: uid(), file: x.file, folder: campFolder(x), path: x.path, loading: true }));
     setRows((prev) => [...prev, ...newRows]);
     for (const r of newRows) {
       try {
@@ -302,18 +306,22 @@ export function ValidateView() {
     try {
       const files: { name: string; blob: Blob }[] = [];
       const entries: ValidationEntry[] = [];
-      // Los artes van sueltos en el ZIP (sin carpeta adentro): al descomprimir queda una sola carpeta con el nombre de la campaña.
+      // Misma estructura con que se cargó: sin la carpeta común de arriba (el ZIP ya crea la carpeta con su nombre)
+      // y con las subcarpetas que traía. Si todo venía en una sola carpeta, los artes quedan sueltos.
+      const { root, dirs } = outputDirs(rows.map((r) => r.path));
       const used = new Set<string>();
-      for (const r of rows) {
+      for (const [i, r] of rows.entries()) {
         const { name, out } = await prepare(r);
+        const dir = dirs[i] ? `${dirs[i]}/` : '';
         let n = name;
-        while (used.has(n.toLowerCase())) n = n.replace(/(\.[^.]+)$/, ' B$1');
-        used.add(n.toLowerCase());
-        files.push({ name: n, blob: out.blob });
-        entries.push(entryOf(r, n, out));
+        while (used.has((dir + n).toLowerCase())) n = n.replace(/(\.[^.]+)$/, ' B$1');
+        used.add((dir + n).toLowerCase());
+        files.push({ name: dir + n, blob: out.blob });
+        entries.push(entryOf(r, dir + n, out));
       }
       // Nombre general de la campaña: el del ZIP del ejecutivo si viene bien nombrado; si no, el que comparten los artes.
-      const folderOk = rows.map((r) => r.folder).find((f) => parseFolder(f));
+      const rootName = root.split('/').filter(Boolean).pop();
+      const folderOk = rootName && parseFolder(rootName) ? rootName : rows.map((r) => r.folder).find((f) => parseFolder(f));
       const title =
         folderOk ??
         campaignTitle(

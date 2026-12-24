@@ -1,3 +1,4 @@
+import { relDir, setRelDir } from './zipInput';
 /**
  * Copia en memoria los archivos que se cargan. Si no, el navegador lee el archivo del disco cada vez
  * y falla ("NotFoundError … FileReaderSync") cuando el original deja de estar disponible: se abrió
@@ -14,7 +15,9 @@ export async function snapshotFiles(files: File[]): Promise<{ ok: File[]; failed
       continue;
     }
     try {
-      ok.push(new File([await f.arrayBuffer()], f.name, { type: f.type, lastModified: f.lastModified }));
+      const copy = new File([await f.arrayBuffer()], f.name, { type: f.type, lastModified: f.lastModified });
+      setRelDir(copy, relDir(f));
+      ok.push(copy);
     } catch {
       failed.push(f.name);
     }
