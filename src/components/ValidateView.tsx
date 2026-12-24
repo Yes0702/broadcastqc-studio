@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import JSZip from 'jszip';
 import { Archive, ClipboardCheck, Copy, Download, Loader2, Pencil, RotateCcw, Save, ScanSearch, ShieldCheck, Trash2, UserPlus, Wand2 } from 'lucide-react';
 import type { QCIssue, QCStatus } from '../types';
-import { checkDelivery, guessClient, type DeliveryCheck } from '../core/deliveryRules';
+import { checkDelivery, guessClient, parseFolder, type DeliveryCheck } from '../core/deliveryRules';
 import { readMediaInfo, isImageName, isVideoName, type MediaInfo } from '../core/mediaInfo';
 import { convertVideo, stripAudio } from '../core/convert';
 import { autoPreset, fixBitrate } from '../core/autoPreset';
@@ -19,7 +19,7 @@ import { isHeavyForDevice } from '../core/device';
 import { prepareOutput, type OutputResult, type ValidationEntry } from '../core/deliveryExport';
 import { buildZip } from '../core/imageBatch';
 import { statusFromIssues } from '../core/qcRules';
-import { formatDateEs, isTakeover, requiredFpsFor } from '../core/naming';
+import { campaignTitle, formatDateEs, isTakeover, requiredFpsFor } from '../core/naming';
 import { newClient } from '../core/clients';
 import { downloadBlob, formatBytes, uid } from '../core/format';
 import { STATUS_LABEL } from '../core/report';
@@ -327,16 +327,27 @@ export function ValidateView() {
     try {
       const files: { name: string; blob: Blob }[] = [];
       const entries: ValidationEntry[] = [];
-      let folder = rows[0].folder;
+      // Los artes van sueltos en el ZIP (sin carpeta adentro): al descomprimir queda una sola carpeta con el nombre de la campaña.
+      const used = new Set<string>();
       for (const r of rows) {
-        const c = checks.get(r.id);
         const { name, out } = await prepare(r);
-        const f = r.folder ?? (c?.parsed ? `${c.parsed.dateCode}_${c.parsed.clientCode}_${c.campaign ?? ''}`.trim() : 'entrega');
-        folder ??= f;
-        files.push({ name: `${f}/${name}`, blob: out.blob });
-        entries.push(entryOf(r, name, out));
+        let n = name;
+        while (used.has(n.toLowerCase())) n = n.replace(/(\.[^.]+)$/, ' B$1');
+        used.add(n.toLowerCase());
+        files.push({ name: n, blob: out.blob });
+        entries.push(entryOf(r, n, out));
       }
-      const title = folder ?? 'entrega';
+      // Nombre general de la campaña: el del ZIP del ejecutivo si viene bien nombrado; si no, el que comparten los artes.
+      const folderOk = rows.map((r) => r.folder).find((f) => parseFolder(f));
+      const title =
+        folderOk ??
+        campaignTitle(
+          rows.map((r) => {
+            const c = checks.get(r.id);
+            return { dateCode: c?.parsed?.dateCode, clientCode: c?.client?.code ?? c?.parsed?.clientCode, campaign: c?.campaign ?? c?.parsed?.description };
+          }),
+          rows[0].folder,
+        );
       const zip = await buildZip(files, setZipPct);
       downloadBlob(zip, `${title}.zip`);
       const adjusted = entries.filter((e) => e.out?.adjusted).length;

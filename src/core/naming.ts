@@ -289,3 +289,44 @@ export function learn(client: Client, campaign: string | undefined, screens: { n
   void campaign;
   return { ...client, formats, campaigns: [], uses: client.uses + 1, updatedAt: new Date().toISOString() };
 }
+
+/**
+ * Nombre general de la campaña para el ZIP: AAMMDD_CLIENTE_CAMPAÑA.
+ * Toma la fecha y el cliente más repetidos, y de la descripción las palabras que comparten
+ * todas las piezas de ese cliente ("Navidad Pantalla 1" y "Navidad Pantalla 2" → "Navidad").
+ */
+export function campaignTitle(items: { dateCode?: string; clientCode?: string; campaign?: string }[], fallback?: string): string {
+  const ok = items.filter((i) => i.dateCode && i.clientCode);
+  const most = (list: string[]) => {
+    const m = new Map<string, number>();
+    for (const x of list) m.set(x, (m.get(x) ?? 0) + 1);
+    return [...m.entries()].sort((a, b) => b[1] - a[1])[0]?.[0];
+  };
+  if (!ok.length) {
+    const f = fallback?.replace(ILLEGAL, ' ').replace(/\s+/g, ' ').trim();
+    if (f && !/^entrega$/i.test(f)) return f;
+    const d = new Date();
+    return `artes_${String(d.getFullYear()).slice(2)}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`;
+  }
+  const client = most(ok.map((i) => i.clientCode!.toUpperCase()))!;
+  const mine = ok.filter((i) => i.clientCode!.toUpperCase() === client);
+  const date = most(mine.map((i) => i.dateCode!))!;
+  const words = mine.map((i) => (i.campaign ?? '').replace(/[_]+/g, ' ').split(/\s+/).filter(Boolean));
+  let common: string[] = [];
+  if (words.every((w) => w.length)) {
+    for (let k = 0; k < words[0].length; k++) {
+      const w = words[0][k];
+      if (words.every((x) => x[k] && x[k].toUpperCase() === w.toUpperCase())) common.push(w);
+      else break;
+    }
+  }
+  // Palabras genéricas al final ("Navidad Pantalla 1/2" → "Navidad").
+  while (common.length > 1 && /^(pantalla|pantallas|pieza|piezas|cara|caras|parte|version|versión|v\d*|\d+|[a-z])$/i.test(common[common.length - 1])) common.pop();
+  // Sin palabras comunes: la descripción que más se repite, si es de más de la mitad de las piezas.
+  if (!common.length) {
+    const top = most(mine.map((i) => (i.campaign ?? '').trim()).filter(Boolean));
+    if (top && mine.filter((i) => (i.campaign ?? '').trim() === top).length * 2 > mine.length) common = [top];
+  }
+  const camp = cleanDesc(common.join(' ')).replace(/[\s-]+$/, '');
+  return camp ? `${date}_${client}_${camp}` : `${date}_${client}`;
+}

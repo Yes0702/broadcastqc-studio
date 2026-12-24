@@ -3,13 +3,15 @@ import type { AudioMode, MediaItem, Preset, Rotation } from '../types';
 import { useEffect, useState } from 'react';
 import { loadEngineChoice, saveEngineChoice, webCodecsAvailable, type EngineChoice } from '../core/webcodecsConvert';
 import { StdReport } from './StdReport';
-import { addFiles, analyzeStandard, recheckAudio, clearItems, removeItem, cancelEngineWork, convertAll, convertItem, setConvertMode, setState, standardTarget, useEngine, useStore, type ConvertMode } from '../store';
+import { addFiles, analyzeStandard, recheckAudio, clearItems, removeItem, cancelEngineWork, convertAll, convertItem, setConvertMode, setState, standardTarget, toast, useEngine, useStore, type ConvertMode } from '../store';
 import { AudioButton } from './AudioButton';
 import { applyManual, autoPreset, type ManualSettings } from '../core/autoPreset';
 import { OutputSettings } from './OutputSettings';
 import type { Client } from '../core/naming';
 import { estimateOutputBytes, type EncodeSpeed } from '../core/convert';
 import { downloadBlob, formatBytes, formatTime } from '../core/format';
+import { buildZip } from '../core/imageBatch';
+import { campaignTitle, parseName } from '../core/naming';
 import { DropZone } from './DropZone';
 import { Card, Empty, Field, ProgressBar, Segmented, StatusIcon } from './ui';
 
@@ -34,6 +36,36 @@ export function ConvertView() {
   const overrides = useStore((s) => s.convertOverrides);
   const speed = useStore((s) => s.convertSpeed);
   const manual = useStore((s) => s.convertManual);
+  const [zipPct, setZipPct] = useState<number | null>(null);
+
+  /** Todos los convertidos en un ZIP con el nombre de la campaña; los videos van sueltos (una sola carpeta al descomprimir). */
+  const downloadAllZip = async () => {
+    const done = items.filter((i) => i.output);
+    if (!done.length) return;
+    setZipPct(0);
+    try {
+      const used = new Set<string>();
+      const files = done.map((i) => {
+        let n = i.output!.name;
+        while (used.has(n.toLowerCase())) n = n.replace(/(\.[^.]+)$/, ' B$1');
+        used.add(n.toLowerCase());
+        return { name: n, blob: i.output!.blob };
+      });
+      const title = campaignTitle(
+        done.map((i) => {
+          const p = parseName(i.output!.name) ?? parseName(i.file.name);
+          return { dateCode: p?.dateCode, clientCode: p?.clientCode, campaign: p?.description };
+        }),
+      );
+      const zip = await buildZip(files, setZipPct);
+      downloadBlob(zip, `${title}.zip`);
+      toast(`ZIP listo con ${files.length} videos.`, 'ok');
+    } catch (err) {
+      toast(`No se pudo crear el ZIP: ${err instanceof Error ? err.message : String(err)}`, 'error');
+    } finally {
+      setZipPct(null);
+    }
+  };
   const mode = useStore((s) => s.convertMode);
   const [engineChoice, setEngineChoice] = useState<EngineChoice>(loadEngineChoice);
   const tol = useStore((s) => s.tolerancePx);
@@ -235,6 +267,11 @@ export function ConvertView() {
               {eng.busy && (
                 <button type="button" className="btn-danger !py-1 text-xs" onClick={cancelEngineWork}>
                   <XOctagon className="h-3.5 w-3.5" /> Detener
+                </button>
+              )}
+              {!busy && items.filter((i) => i.output).length > 1 && (
+                <button type="button" className="btn-ghost !py-1.5 text-xs" disabled={zipPct !== null} onClick={() => void downloadAllZip()} title="Todos los videos convertidos en un ZIP con el nombre de la campaña">
+                  <Download className="h-3.5 w-3.5" /> {zipPct !== null ? `ZIP ${Math.round(zipPct)}%` : 'Descargar todo (ZIP)'}
                 </button>
               )}
               {!busy && items.length > 1 && (

@@ -275,7 +275,8 @@ export function NamingView() {
         while (names.has(n)) n = n.replace(/(\.[^.]+)$/, ' B$1');
         names.add(n);
         const out = await prepare(r, n);
-        files.push({ name: `${folderName}/${n}`, blob: out.blob });
+        // Sueltos en el ZIP: al descomprimir queda una sola carpeta (la del nombre del ZIP) con los artes.
+        files.push({ name: n, blob: out.blob });
         const issues = rowIssues(r);
         entries.push({
           original: r.file.name,
