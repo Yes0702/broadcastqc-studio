@@ -5,6 +5,8 @@ import { aspectLabel, formatTime } from './format';
 let counter = 0;
 const issue = (i: Omit<QCIssue, 'id'>): QCIssue => ({ id: `iss-${++counter}`, ...i });
 
+/** Un negro cuenta solo si dura más de esto (s). */
+const MIN_BLACK_SEC = 0.5;
 const EDGE_SEC = 0.6; // margen al inicio/fin donde un negro corto suele ser un fundido intencional
 
 export interface VideoQCInput {
@@ -215,6 +217,8 @@ export function evaluateVideo(input: VideoQCInput): { issues: QCIssue[]; audio?:
 
   if (log) {
     for (const b of log.black) {
+      // Negros de 0.5 s o menos no se cuentan: suelen ser fotogramas sueltos de transición.
+      if (b.duration <= MIN_BLACK_SEC && !(dur > 0 && b.duration >= dur * 0.9)) continue;
       const atEdge = b.start <= EDGE_SEC || (dur > 0 && b.end >= dur - EDGE_SEC);
       const full = dur > 0 && b.duration >= dur * 0.9;
       issues.push(

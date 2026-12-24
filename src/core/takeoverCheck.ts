@@ -138,6 +138,7 @@ export interface BlackBars {
 
 /**
  * Franjas negras: filas o columnas del borde que están en negro en todos los cuadros leídos.
+ * Tiene que cubrir todo el ancho (o todo el alto) y terminar en un borde recto donde empieza la imagen.
  * Se cuentan desde un 4 % del alto o un 2 % del ancho (2 puntos del mapa), para no avisar por un borde fino.
  */
 export function blackBars(map: LumaMap | undefined, width: number, height: number): BlackBars | undefined {
@@ -160,6 +161,37 @@ export function blackBars(map: LumaMap | undefined, width: number, height: numbe
   while (l < map.w && colDark(l)) l++;
   let r = 0;
   while (r < map.w - l && colDark(map.w - 1 - r)) r++;
+  // Una franja de verdad termina en una línea recta donde empieza la imagen: la fila (o columna) siguiente
+  // ya tiene contenido en casi todo el ancho. Si sigue casi toda negra (un recuadro negro con un logo o un
+  // texto, como el de TOTTO), es parte del diseño y no se cuenta.
+  const rowLit = (y: number) => {
+    let n = 0;
+    for (let x = 0; x < map.w; x++) if (!dark(x, y)) n++;
+    return n / map.w;
+  };
+  const colLit = (x: number) => {
+    let n = 0;
+    for (let y = 0; y < map.h; y++) if (!dark(x, y)) n++;
+    return n / map.h;
+  };
+  // Después del borde, la imagen sigue: en las siguientes filas (~12 % del alto) ninguna vuelve a quedar casi negra.
+  // Debajo del texto de un recuadro negro (logo) vuelve el negro, y eso delata que es diseño.
+  const edge = (lit: (i: number) => number, i: number, step: number, size: number) => {
+    const k = Math.max(3, Math.round(size * 0.12));
+    let first = 0;
+    for (let j = 0; j < k; j++) {
+      const y = i + j * step;
+      if (y < 0 || y >= size) break;
+      const v = lit(y);
+      if (j < 2) first = Math.max(first, v);
+      if (v < 0.3) return false;
+    }
+    return first >= 0.6;
+  };
+  if (t && !edge(rowLit, t, 1, map.h)) t = 0;
+  if (b && !edge(rowLit, map.h - 1 - b, -1, map.h)) b = 0;
+  if (l && !edge(colLit, l, 1, map.w)) l = 0;
+  if (r && !edge(colLit, map.w - 1 - r, -1, map.w)) r = 0;
   const bars = {
     top: t >= 2 ? Math.round((t * height) / map.h) : 0,
     bottom: b >= 2 ? Math.round((b * height) / map.h) : 0,
