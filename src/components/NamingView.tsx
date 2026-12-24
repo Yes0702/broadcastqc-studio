@@ -181,7 +181,7 @@ export function NamingView() {
   const finalName = (r: Row): string | undefined => {
     if (!client || !r.info || !r.markW || !r.markH) return undefined;
     const ext = r.fixed ? 'mp4' : splitExt(r.file.name).ext;
-    return buildName({ date: dateObj, clientCode: client.code, description: campaign, screen: r.screen, marking: markingText(r.markW, r.markH, client.useHHVV, 0), ext });
+    return buildName({ date: dateObj, clientCode: client.code, description: campaign, screen: r.screen, marking: isTakeover(`${campaign} ${r.screen ?? ''}`, r.markW, r.markH, tol, client.code) ? (r.markW >= r.markH ? 'HH' : 'VV') : markingText(r.markW, r.markH, client.useHHVV, 0), ext });
   };
 
   /** Otros clientes a los que apunta la entrega completa (texto leído en cualquier arte o medidas de otro cliente). */
@@ -315,7 +315,7 @@ export function NamingView() {
     if (!client || !r.info || r.info.kind !== 'video' || !r.markW || !r.markH) return;
     const name = finalName(r) ?? r.file.name;
     const fps = ruleFps(fpsChoice, requiredFpsFor(client, name, r.markW, r.markH), isTakeover(name, r.markW, r.markH, tol, client.code));
-    const preset = fixBitrate(deliveryPreset({ ...client, requiredFps: fps }, r.markW, r.markH, targetFps(fpsChoice, r.info.fps, fps)), r.info.probe?.totalBitrateKbps, withAudio && !!r.info.probe?.audio);
+    const preset = fixBitrate(deliveryPreset({ ...client, requiredFps: fps }, r.markW, r.markH, targetFps(fpsChoice, r.info.fps, fps), isTakeover(name, r.markW, r.markH, tol, client.code)), r.info.probe?.totalBitrateKbps, withAudio && !!r.info.probe?.audio);
     patch(r.id, { fixing: { p: 0, label: 'Preparando…' } });
     try {
       const out = await convertVideo(

@@ -111,7 +111,7 @@ export function ConvertView() {
             {std ? (
               <>
                 Cada video <strong>conserva su medida y su orientación</strong> (vertical sigue vertical) y sale a <strong>29.97 fps</strong> (los takeovers a <strong>15 fps</strong>),{' '}
-                <strong>5000 kbps</strong>, H.264 en MP4. Cada video <strong>se revisa al cargarlo</strong> (fps, tasa, franjas negras, cuadros negros o congelados, audio) y al convertir se corrige lo que se puede. Solo eliges si sale con audio o sin audio.
+                <strong>5000 kbps</strong> (6000 en takeovers y piezas de más de 1920×1080), H.264 en MP4. Cada video <strong>se revisa al cargarlo</strong> (fps, tasa, franjas negras, cuadros negros o congelados, audio) y al convertir se corrige lo que se puede. Solo eliges si sale con audio o sin audio.
               </>
             ) : (
               <>Todos los ajustes: medida, encuadre, fps, códec, tasa de bits, audio, rotar, voltear y recortar.</>
@@ -261,7 +261,7 @@ export function ConvertView() {
           }}
           accept="video/*,.mov,.mkv,.mxf,.avi,.zip,application/zip,application/x-zip-compressed"
           title="Agregar videos a la cola"
-          subtitle={std ? 'Cada uno conserva su medida y orientación · 29.97 fps · 5000 kbps' : 'Cada uno conserva sus píxeles (la medida se cambia solo si la eliges) · fps de su cliente · takeovers 15 fps'}
+          subtitle={std ? 'Cada uno conserva su medida y orientación · 29.97 fps (takeovers 15) · 5000 kbps (6000 en takeovers y piezas grandes)' : 'Cada uno conserva sus píxeles (la medida se cambia solo si la eliges) · fps de su cliente · takeovers 15 fps'}
           compact
         />
         <Card

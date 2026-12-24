@@ -39,7 +39,7 @@ export function OutputSettings() {
       }
     >
       <p className="mb-3 text-[11px] text-slate-400">
-        {changed ? `${changed} ajuste(s) manual(es): se aplican a todos los videos de la cola. Lo que está en "Automático" sigue saliendo según el nombre de cada video.` : 'Todo en automático: cada video sale con la medida de su nombre, los fps de su cliente y 5000 kbps. Cambia solo lo que necesites.'}
+        {changed ? `${changed} ajuste(s) manual(es): se aplican a todos los videos de la cola. Lo que está en "Automático" sigue saliendo según el nombre de cada video.` : 'Todo en automático: cada video sale con la medida de su nombre, los fps de su cliente y 5000 kbps (6000 en takeovers y piezas de más de 1920×1080). Cambia solo lo que necesites.'}
       </p>
       <div className="space-y-3">
         <Field label="Medida de salida">
@@ -129,7 +129,7 @@ export function OutputSettings() {
           </Field>
           <Field label="Tasa de bits de video">
             <select className="input" value={m.videoBitrateKbps ?? AUTO} onChange={(e) => set({ videoBitrateKbps: num(e.target.value) })}>
-              <option value={AUTO}>Automático (5000 kbps)</option>
+              <option value={AUTO}>Automático (5000 · 6000 en takeovers y grandes)</option>
               {[1500, 2500, 3000, 4000, 5000, 6000, 8000, 10000, 12000, 15000, 20000].map((b) => (
                 <option key={b} value={b}>
                   {b} kbps

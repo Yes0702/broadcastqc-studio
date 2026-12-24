@@ -258,7 +258,10 @@ export function ValidateView() {
     if (r.out && r.outKey === key) return { name, out: r.out };
     let blob: Blob = r.fixed?.blob ?? r.file;
     if (r.info?.kind === 'image' && r.barsChoice === 'remove') blob = (await removeImageBars(blob, r.file.type)).blob;
-    let out: OutputResult = r.info ? await prepareOutput(blob, name, r.fixed ? { ...r.info, width: r.fixed.width, height: r.fixed.height } : r.info, c?.parsed?.marked, tol, exactSize) : { blob, outW: 0, outH: 0, adjusted: false, exact: false, note: 'Sin lectura' };
+    const realInfo = r.info && (r.fixed ? { ...r.info, width: r.fixed.width, height: r.fixed.height } : r.info);
+    // Takeover (HH)/(VV): la medida que vale es la suya.
+    const marked = c?.takeoverTag && realInfo ? { width: realInfo.width, height: realInfo.height } : c?.parsed?.marked;
+    let out: OutputResult = realInfo ? await prepareOutput(blob, name, realInfo, marked, tol, exactSize) : { blob, outW: 0, outH: 0, adjusted: false, exact: false, note: 'Sin lectura' };
     const hasAudio = r.fixed ? r.fixed.audio : r.info?.probe ? !!r.info.probe.audio : true;
     if (r.info?.kind === 'video' && !withAudio && hasAudio) out = { ...out, blob: await stripAudio(out.blob, name), note: `${out.note} Sin audio.` };
     patch(r.id, { out, outKey: key });

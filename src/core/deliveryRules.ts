@@ -31,6 +31,8 @@ export interface DeliveryCheck {
   issues: QCIssue[];
   /** Nombre correcto sugerido (si se puede construir). */
   suggestedName?: string;
+  /** Takeover con (HH)/(VV): la marcación es la orientación y se conserva la medida real. */
+  takeoverTag?: boolean;
 }
 
 const signed = (v: number) => (v > 0 ? `+${v}` : `${v}`);
@@ -205,7 +207,12 @@ export function checkDelivery(
 
   // ---------- Medidas ----------
   const { width: w, height: h } = info;
-  if (parsed && w && h) {
+  // Takeover marcado (HH)/(VV): la marcación indica la orientación y la pieza conserva su medida real.
+  const tkTag = !!(parsed?.marked.tag && w && h && isTakeover(filename, w, h, tolerance, client?.code) && (w >= h) === (parsed.marked.tag === 'HH'));
+  if (tkTag && parsed) {
+    issues.push(issue({ severity: 'info', category: 'nomenclatura', title: `Takeover (${parsed.marked.tag})`, detail: `(${parsed.marked.tag}) indica la orientación ${parsed.marked.tag === 'HH' ? 'horizontal' : 'vertical'}; se conserva su medida ${w}×${h}.` }));
+  }
+  if (parsed && w && h && !tkTag) {
     const mw = parsed.marked.width;
     const mh = parsed.marked.height;
     const label = parsed.marked.tag ? `(${parsed.marked.tag}) = ${mw}×${mh}` : `${mw}×${mh}`;
@@ -269,7 +276,9 @@ export function checkDelivery(
   const date = dCode ? parseDateCode(dCode) : undefined;
   if (code && date && (campaign || screenName) && w && h) {
     const useHHVV = client?.useHHVV ?? true;
-    const mark = screen && withinTolerance(w, h, screen.width, screen.height, tolerance)
+    const mark = tkTag && parsed?.marked.tag
+      ? parsed.marked.tag
+      : screen && withinTolerance(w, h, screen.width, screen.height, tolerance)
       ? markingText(screen.width, screen.height, useHHVV, 0)
       : parsed && withinTolerance(w, h, parsed.marked.width, parsed.marked.height, tolerance)
         ? markingText(parsed.marked.width, parsed.marked.height, useHHVV, 0)
@@ -281,5 +290,5 @@ export function checkDelivery(
     issues.push(issue({ severity: 'info', category: 'nomenclatura', title: 'Nombre sugerido', detail: suggestedName }));
   }
 
-  return { parsed, client, screenName, campaign, issues, suggestedName };
+  return { parsed, client, screenName, campaign, issues, suggestedName, takeoverTag: tkTag };
 }

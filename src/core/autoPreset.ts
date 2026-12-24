@@ -4,15 +4,17 @@
  */
 import type { Preset } from '../types';
 import { BUILT_IN_PRESETS } from '../presets/presets';
-import { parseName, requiredFpsFor, withinTolerance, type Client } from './naming';
+import { isTakeover, parseName, requiredFpsFor, withinTolerance, type Client } from './naming';
 import { findClient } from './clients';
 
 /** Tasa de bits total de los videos para pantallas (kbps): 5000, como pide el equipo de programación. */
 export const SCREEN_KBPS = 5000;
+/** Takeovers y piezas más grandes que 1920×1080: hasta 6000 kbps para que no se pixelen. */
+export const BIG_KBPS = 6000;
 
-/** Tasa de bits recomendada (kbps) para una pantalla: siempre 5000 kbps, sin importar la medida. */
-export function recommendedKbps(_w?: number, _h?: number, _fps?: number): number {
-  return SCREEN_KBPS;
+/** Tasa de bits recomendada (kbps): 5000; 6000 en takeovers o piezas de más de 1920×1080 píxeles. */
+export function recommendedKbps(w?: number, h?: number, _fps?: number, takeover = false): number {
+  return takeover || (!!w && !!h && w * h > 1920 * 1080) ? BIG_KBPS : SCREEN_KBPS;
 }
 
 /**
@@ -20,25 +22,27 @@ export function recommendedKbps(_w?: number, _h?: number, _fps?: number): number
  * toma ese total menos el audio) y nunca más que el archivo original, para no inflar el peso.
  */
 export function fixBitrate(preset: Preset, sourceKbps: number | undefined, keepAudio: boolean): Preset {
-  const total = sourceKbps && sourceKbps > 0 ? Math.min(SCREEN_KBPS, Math.round(sourceKbps)) : SCREEN_KBPS;
+  const target = recommendedKbps(preset.width, preset.height, preset.fps, preset.takeover);
+  const total = sourceKbps && sourceKbps > 0 ? Math.min(target, Math.round(sourceKbps)) : target;
   const video = Math.max(500, total - (keepAudio ? preset.audioBitrateKbps : 0));
   return { ...preset, videoBitrateKbps: video, maxrateKbps: video };
 }
 
 function screenPreset(id: string, name: string, w: number, h: number, fps: number, extra: Partial<Preset> = {}): Preset {
   const base = BUILT_IN_PRESETS.find((p) => p.id === 'signage-light') ?? BUILT_IN_PRESETS[0];
+  const kbps = recommendedKbps(w, h, fps, extra.takeover);
   return {
     ...base,
     id,
     name,
-    description: `${w}×${h} · ${fps} fps · ${(recommendedKbps(w, h, fps) / 1000).toFixed(1)} Mbps · H.264 · sin audio obligatorio`,
+    description: `${w}×${h} · ${fps} fps · ${(kbps / 1000).toFixed(1)} Mbps · H.264 · sin audio obligatorio`,
     builtIn: false,
     width: w,
     height: h,
     fps,
     rateControl: 'vbr',
-    videoBitrateKbps: recommendedKbps(w, h, fps),
-    maxrateKbps: recommendedKbps(w, h, fps),
+    videoBitrateKbps: kbps,
+    maxrateKbps: kbps,
     audioRequired: false,
     allowStaticFrames: true,
     allowedDurations: [],
@@ -47,12 +51,13 @@ function screenPreset(id: string, name: string, w: number, h: number, fps: numbe
 }
 
 /** Pieza de un cliente: medida marcada en el nombre; fps del cliente si los exige, si no los de la pieza. */
-export function deliveryPreset(client: Client, w: number, h: number, fps: number | undefined): Preset {
+export function deliveryPreset(client: Client, w: number, h: number, fps: number | undefined, takeover = false): Preset {
   const f = client.requiredFps ?? (fps && fps > 0 ? Math.round(fps * 100) / 100 : 30);
   return screenPreset(`entrega-${client.code}-${w}x${h}`, `${client.code} ${w}×${h}`, w, h, f, {
+    takeover,
     fpsRequired: !!client.requiredFps,
     allowedDurations: client.durations,
-    description: `Medida marcada ${w}×${h} · ${f} fps${client.requiredFps ? ' (obligatorio del cliente)' : ''} · ${(recommendedKbps(w, h, f) / 1000).toFixed(1)} Mbps · sin audio obligatorio`,
+    description: `Medida marcada ${w}×${h} · ${f} fps${client.requiredFps ? ' (obligatorio del cliente)' : ''} · ${(recommendedKbps(w, h, f, takeover) / 1000).toFixed(1)} Mbps · sin audio obligatorio`,
   });
 }
 
@@ -72,19 +77,24 @@ export function autoPreset(
   let mw = parsed?.marked.width ?? 0;
   let mh = parsed?.marked.height ?? 0;
   let keptOwn = false;
-  if (parsed && opts?.sizeTol !== undefined && own.width && own.height && !withinTolerance(own.width, own.height, mw, mh, opts.sizeTol)) {
+  const takeover = isTakeover(fileName, own.width, own.height, opts?.sizeTol ?? 5, client?.code ?? parsed?.clientCode);
+  // Takeover marcado (HH)/(VV): la marcación es la orientación; la pieza conserva su medida.
+  if (parsed?.marked.tag && takeover && own.width && own.height && (own.width >= own.height) === (parsed.marked.tag === 'HH')) {
+    mw = own.width - (own.width % 2);
+    mh = own.height - (own.height % 2);
+  } else if (parsed && opts?.sizeTol !== undefined && own.width && own.height && !withinTolerance(own.width, own.height, mw, mh, opts.sizeTol)) {
     mw = own.width - (own.width % 2);
     mh = own.height - (own.height % 2);
     keptOwn = true;
   }
   if (parsed && client) {
-    const p = deliveryPreset({ ...client, requiredFps: requiredFpsFor(client, fileName, own.width, own.height) }, mw, mh, own.fps);
+    const p = deliveryPreset({ ...client, requiredFps: requiredFpsFor(client, fileName, own.width, own.height) }, mw, mh, own.fps, takeover);
     return keptOwn ? { ...p, name: `${client.code} ${mw}×${mh} (su medida)`, description: p.description.replace('Medida marcada', 'Su propia medida') } : p;
   }
-  if (parsed) return screenPreset(`marcada-${mw}x${mh}`, keptOwn ? `Su medida ${mw}×${mh}` : `Medida marcada ${mw}×${mh}`, mw, mh, own.fps && own.fps > 0 ? Math.round(own.fps * 100) / 100 : 30);
+  if (parsed) return screenPreset(`marcada-${mw}x${mh}`, keptOwn ? `Su medida ${mw}×${mh}` : `Medida marcada ${mw}×${mh}`, mw, mh, takeover ? 15 : own.fps && own.fps > 0 ? Math.round(own.fps * 100) / 100 : 30, { takeover, fpsRequired: takeover });
   const w = own.width || 1920;
   const h = own.height || 1080;
-  return screenPreset(`propia-${w}x${h}`, `Medida de la pieza ${w}×${h}`, w, h, own.fps && own.fps > 0 ? Math.round(own.fps * 100) / 100 : 30);
+  return screenPreset(`propia-${w}x${h}`, `Medida de la pieza ${w}×${h}`, w, h, own.fps && own.fps > 0 ? Math.round(own.fps * 100) / 100 : 30, { takeover });
 }
 
 /** Ajustes manuales de Convertir: lo que no se toca queda en automático (medida del nombre, fps del cliente, 5000 kbps…). */
@@ -117,12 +127,14 @@ export function standardPreset(own: { width?: number; height?: number; rotation?
   w -= w % 2;
   h -= h % 2;
   const fps = takeover ? 15 : STANDARD_FPS;
+  const kbps = recommendedKbps(w, h, fps, takeover);
   return screenPreset(`estandar-${w}x${h}`, `Estándar ${w}×${h}`, w, h, fps, {
+    takeover,
     fit: 'stretch',
     videoCodec: 'h264',
     container: 'mp4',
     h264Profile: 'main',
     fpsRequired: takeover,
-    description: `Estándar: su medida ${w}×${h} · ${fps} fps${takeover ? ' (takeover)' : ''} · 5000 kbps · H.264 · MP4`,
+    description: `Estándar: su medida ${w}×${h} · ${fps} fps${takeover ? ' (takeover)' : ''} · ${kbps} kbps · H.264 · MP4`,
   });
 }

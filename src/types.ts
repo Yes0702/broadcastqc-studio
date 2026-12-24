@@ -21,6 +21,8 @@ export interface Preset {
   fps: number;
   /** Los fps son obligatorios (p. ej. KFC a 15 fps): si no coinciden es un error. */
   fpsRequired?: boolean;
+  /** Takeover: 15 fps y hasta 6000 kbps. */
+  takeover?: boolean;
   videoCodec: VideoCodec;
   container: Container;
   rateControl: RateControl;
