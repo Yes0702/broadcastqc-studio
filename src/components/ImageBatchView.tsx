@@ -73,7 +73,12 @@ export function ImageBatchView() {
   const preset = useStore((s) => activePreset(s));
   const [items, setItems] = useState<BatchItem[]>([]);
   const [settings, setSettings] = useState<ImageSettings>(() => fromPreset(preset));
-  const [pattern, setPattern] = useState('cliente_{n}');
+  // Por defecto, el mismo nombre con " 1" al final para diferenciar las imágenes nuevas. Se recuerda lo que se escriba.
+  const [pattern, setPatternState] = useState(() => localStorage.getItem('bqc.imgpattern.v1') ?? '{nombre} 1');
+  const setPattern = (v: string) => {
+    setPatternState(v);
+    localStorage.setItem('bqc.imgpattern.v1', v);
+  };
   const [running, setRunning] = useState(false);
   const [zipPct, setZipPct] = useState<number | null>(null);
   const [formats, setFormats] = useState<Record<ImageFormat, boolean>>({ jpeg: true, png: true, webp: true, avif: false });

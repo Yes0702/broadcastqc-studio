@@ -326,7 +326,7 @@ function toMeasuresOnly(c: Partial<Client> | undefined): boolean {
   return true;
 }
 
-const FIX_VERSION = 14;
+const FIX_VERSION = 15;
 
 /** Cliente mal escrito → cliente correcto. */
 const DUPLICATES: Record<string, string> = {
@@ -431,7 +431,8 @@ function applyFixes(list: Partial<Client>[]): boolean {
   // 12: KFC separado por país: KFC (Colombia), KFC EC (Ecuador) y KFC CL (Chile).
   // 13: también FORD, OXXO, TOYOTA, SODIMAC, MEDIPIEL, JV (Juan Valdez) y TOTTO.
   // 14: SODIMAC solo CL y PE; TENNIS COL y TENNIS EC.
-  if (done < 14 && splitByCountry(list)) changed = true;
+  // 15: WENDYS CL y CHINA WOK CL (solo Chile).
+  if (done < 15 && splitByCountry(list)) changed = true;
   localStorage.setItem(FIX_KEY, String(FIX_VERSION));
   return changed;
 }

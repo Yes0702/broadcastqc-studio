@@ -22,6 +22,8 @@ export const SPLIT_BY_COUNTRY: Record<string, string[]> = {
   JV: ['EC'],
   TOTTO: ['EC'],
   TENNIS: ['EC'],
+  WENDYS: ['CL'],
+  'CHINA WOK': ['CL'],
 };
 
 /**
@@ -31,6 +33,8 @@ export const SPLIT_BY_COUNTRY: Record<string, string[]> = {
 export const COLOMBIA_CODE: Record<string, string | false> = {
   TENNIS: 'COL',
   SODIMAC: false,
+  WENDYS: false,
+  'CHINA WOK': false,
 };
 
 /** Nombre con que aparecen en Broadsign los que usan otro código (Juan Valdez = JV). */
