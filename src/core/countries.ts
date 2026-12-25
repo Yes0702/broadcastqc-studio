@@ -21,6 +21,16 @@ export const SPLIT_BY_COUNTRY: Record<string, string[]> = {
   MEDIPIEL: ['CR', 'EC'],
   JV: ['EC'],
   TOTTO: ['EC'],
+  TENNIS: ['EC'],
+};
+
+/**
+ * Cómo queda Colombia: sin sufijo (lo normal, "KFC"), con sufijo propio ("TENNIS COL") o sin cliente
+ * (SODIMAC solo tiene pantallas en Chile y Perú: quedan SODIMAC CL y SODIMAC PE).
+ */
+export const COLOMBIA_CODE: Record<string, string | false> = {
+  TENNIS: 'COL',
+  SODIMAC: false,
 };
 
 /** Nombre con que aparecen en Broadsign los que usan otro código (Juan Valdez = JV). */
@@ -30,8 +40,8 @@ export const SPLIT_ALIASES: Record<string, string> = {
 
 /** "KFC EC" → { base: "KFC", country: "EC" }. Un código sin sufijo de país devuelve country undefined. */
 export function splitCode(code: string): { base: string; country?: string } {
-  const m = /^(.+?)\s+(CO|EC|CL|MX|PE|CR)$/i.exec(code.trim());
-  if (m && SPLIT_BY_COUNTRY[m[1].toUpperCase()]) return { base: m[1].toUpperCase(), country: m[2].toUpperCase() };
+  const m = /^(.+?)\s+(COL|CO|EC|CL|MX|PE|CR)$/i.exec(code.trim());
+  if (m && SPLIT_BY_COUNTRY[m[1].toUpperCase()]) return { base: m[1].toUpperCase(), country: m[2].toUpperCase() === 'COL' ? 'CO' : m[2].toUpperCase() };
   const up = code.trim().toUpperCase();
   return SPLIT_BY_COUNTRY[up] ? { base: up, country: 'CO' } : { base: up };
 }

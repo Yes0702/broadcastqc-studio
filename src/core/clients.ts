@@ -1,5 +1,5 @@
 import { clientKey, norm, type Client, type ClientFormat } from './naming';
-import { COUNTRY_NAMES, SPLIT_BY_COUNTRY } from './countries';
+import { COLOMBIA_CODE, COUNTRY_NAMES, SPLIT_BY_COUNTRY } from './countries';
 import NETWORK from './networkClients.json';
 import TAKEOVER_CLIENTS from './takeoverClients.json';
 import { isRealScreenMeasure, TAKEOVER_FORMATS } from './takeovers';
@@ -253,19 +253,17 @@ function initialClients(): Client[] {
 function splitByCountry(list: Partial<Client>[]): boolean {
   let changed = false;
   for (const [code, others] of Object.entries(SPLIT_BY_COUNTRY)) {
-    const base = list.find((c) => c.code?.toUpperCase() === code);
+    const co = COLOMBIA_CODE[code];
+    const coCode = co ? `${code} ${co}` : code;
+    const base = list.find((c) => c.code?.toUpperCase() === code) ?? list.find((c) => c.code?.toUpperCase() === coCode);
     if (!base) continue;
-    if (base.country !== 'CO') {
-      base.country = 'CO';
-      base.countries = ['Colombia'];
-      changed = true;
-    }
+    const baseName = (base.name ?? code).replace(/\s+Colombia$/i, '');
     for (const cc of others) {
       const newCode = `${code} ${cc}`;
       if (list.some((c) => c.code?.toUpperCase() === newCode)) continue;
       list.push({
         id: `${code.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${cc.toLowerCase()}`,
-        name: `${base.name ?? code} ${COUNTRY_NAMES[cc]}`,
+        name: `${baseName} ${COUNTRY_NAMES[cc]}`,
         code: newCode,
         country: cc,
         countries: [COUNTRY_NAMES[cc]],
@@ -281,6 +279,29 @@ function splitByCountry(list: Partial<Client>[]): boolean {
         updatedAt: now(),
       });
       changed = true;
+    }
+    if (co === false) {
+      // Sin cliente en Colombia: sus medidas pasan a los de cada país (sin repetir) y el general se quita.
+      for (const cc of others) {
+        const to = list.find((c) => c.code?.toUpperCase() === `${code} ${cc}`);
+        if (!to) continue;
+        const formats = to.formats ?? [];
+        for (const f of base.formats ?? []) if (!formats.some((g) => g.width === f.width && g.height === f.height)) formats.push({ ...f, uses: 0 });
+        to.formats = formats;
+      }
+      list.splice(list.indexOf(base), 1);
+      changed = true;
+    } else {
+      if (base.code?.toUpperCase() !== coCode) {
+        base.code = coCode;
+        base.name = `${baseName} Colombia`;
+        changed = true;
+      }
+      if (base.country !== 'CO') {
+        base.country = 'CO';
+        base.countries = ['Colombia'];
+        changed = true;
+      }
     }
   }
   return changed;
@@ -305,7 +326,7 @@ function toMeasuresOnly(c: Partial<Client> | undefined): boolean {
   return true;
 }
 
-const FIX_VERSION = 13;
+const FIX_VERSION = 14;
 
 /** Cliente mal escrito → cliente correcto. */
 const DUPLICATES: Record<string, string> = {
@@ -409,7 +430,8 @@ function applyFixes(list: Partial<Client>[]): boolean {
   }
   // 12: KFC separado por país: KFC (Colombia), KFC EC (Ecuador) y KFC CL (Chile).
   // 13: también FORD, OXXO, TOYOTA, SODIMAC, MEDIPIEL, JV (Juan Valdez) y TOTTO.
-  if (done < 13 && splitByCountry(list)) changed = true;
+  // 14: SODIMAC solo CL y PE; TENNIS COL y TENNIS EC.
+  if (done < 14 && splitByCountry(list)) changed = true;
   localStorage.setItem(FIX_KEY, String(FIX_VERSION));
   return changed;
 }

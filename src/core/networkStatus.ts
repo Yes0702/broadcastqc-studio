@@ -1,4 +1,4 @@
-import { COUNTRY_NAMES, SPLIT_ALIASES, SPLIT_BY_COUNTRY } from './countries';
+import { COLOMBIA_CODE, COUNTRY_NAMES, SPLIT_ALIASES, SPLIT_BY_COUNTRY } from './countries';
 const norm1 = (x: string) => x.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().trim();
 // Estado de la red: lee el "Network Status Report" de Broadsign (PDF) o un CSV y arma el tablero.
 // Todo se procesa en el navegador; el último reporte se guarda en este equipo (IndexedDB).
@@ -166,6 +166,7 @@ export function folderInfo(folderLine: string): { site: string; country: string;
   const up = name.toUpperCase();
   const splitCodeOf = SPLIT_BY_COUNTRY[up] ? up : SPLIT_ALIASES[up];
   if (cc && cc !== 'CO' && splitCodeOf && SPLIT_BY_COUNTRY[splitCodeOf].includes(cc)) name = `${up} ${cc}`;
+  else if (cc === 'CO' && splitCodeOf && COLOMBIA_CODE[splitCodeOf]) name = `${up} ${COLOMBIA_CODE[splitCodeOf]}`;
   return { site, country, client: name, path: segs.join(' › ') };
 }
 
