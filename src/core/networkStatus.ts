@@ -100,6 +100,9 @@ export function agoEs(min: number | null): string {
 }
 
 // ---------- Carpeta → país y cliente ----------
+/** Carpetas que agrupan varios clientes (DEGASA en Chile: KFC, WENDYS y CHINA WOK): el cliente es la carpeta de adentro. */
+const HOLDERS = new Set(['DEGASA']);
+
 const GENERIC = new Set([
   '(ROOT)',
   'RED ENMEDIO',
@@ -150,9 +153,14 @@ export function folderInfo(folderLine: string): { site: string; country: string;
   const segs = [site, ...rest.split(' : ').map((s) => s.trim())].filter(Boolean).reverse();
   let country = '';
   let client = '';
+  let holder = '';
   for (const s of segs) {
     const u = s.toUpperCase();
     if (GENERIC.has(u)) continue;
+    if (HOLDERS.has(u) && !holder) {
+      holder = s;
+      continue;
+    }
     if (!country && COUNTRIES.has(u)) {
       country = s;
       continue;
@@ -160,6 +168,8 @@ export function folderInfo(folderLine: string): { site: string; country: string;
     client = s;
     break;
   }
+  // Dentro de DEGASA, un player suelto (sin carpeta de cliente) queda en DEGASA.
+  if (holder && (!client || client === site)) client = client && client !== site ? client : holder;
   let name = (client || site).replace(/_+/g, ' ').trim();
   // Clientes separados por país (KFC EC, KFC CL): igual que en el nombre de los artes.
   const cc = Object.entries(COUNTRY_NAMES).find(([, n]) => norm1(n) === norm1(country))?.[0];
