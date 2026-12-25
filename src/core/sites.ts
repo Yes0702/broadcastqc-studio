@@ -4,7 +4,7 @@
  * Si el nombre del display no trae la medida, se toma la de los artes programados; si tampoco, HH (1920x1080) asumido.
  */
 import type { Client } from './naming';
-import { splitCode } from './countries';
+import { COUNTRY_NAMES, splitCode } from './countries';
 
 /**
  * [cliente, nombre en Broadsign, ancho, alto, país, ciudad, ID del display, origen de la medida (0 nombre, 1 asumida, 2 artes), local, frames,
@@ -69,7 +69,8 @@ export function sitesFor(client: Pick<Client, 'code' | 'name'>, rows: Row[]): Si
   // Cliente dividido por país (KFC, KFC EC, KFC CL): las pantallas de la marca, solo de su país.
   const split = splitCode(client.code);
   const onlyCountry = split.country;
-  const base = (onlyCountry ? [key(split.base)] : [key(client.code), key(client.name)]).filter((k) => k.length >= 2);
+  const nameBase = onlyCountry ? client.name.replace(new RegExp(`\\s+${COUNTRY_NAMES[onlyCountry] ?? onlyCountry}$`, 'i'), '') : client.name;
+  const base = (onlyCountry ? [key(split.base), key(nameBase)] : [key(client.code), key(client.name)]).filter((k) => k.length >= 2);
   const keys = [...new Set([...base, ...base.flatMap((k) => ALIASES[k] ?? [])])];
   // Igual, o un nombre empieza por el otro (clientes renombrados: "AVIATUR PASABORDO", "NISSAN TOUCH").
   const hit = (txt: string) => {

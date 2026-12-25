@@ -14,6 +14,18 @@ export const COUNTRY_NAMES: Record<string, string> = {
 /** Clientes que se separan por país (además de Colombia, que conserva el código sin sufijo). */
 export const SPLIT_BY_COUNTRY: Record<string, string[]> = {
   KFC: ['EC', 'CL'],
+  FORD: ['MX', 'PE', 'EC'],
+  OXXO: ['PE', 'MX', 'CL'],
+  TOYOTA: ['MX'],
+  SODIMAC: ['CL', 'PE'],
+  MEDIPIEL: ['CR', 'EC'],
+  JV: ['EC'],
+  TOTTO: ['EC'],
+};
+
+/** Nombre con que aparecen en Broadsign los que usan otro código (Juan Valdez = JV). */
+export const SPLIT_ALIASES: Record<string, string> = {
+  'JUAN VALDEZ': 'JV',
 };
 
 /** "KFC EC" → { base: "KFC", country: "EC" }. Un código sin sufijo de país devuelve country undefined. */
