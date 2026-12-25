@@ -3,6 +3,7 @@
  * Sirven para cualquier cliente con menús así en Broadsign, no solo KFC: en Broadsign cada pantalla
  * del menú mide 1920x1080 o 1080x1920, pero el takeover llega en una sola pieza con estas medidas.
  */
+import { splitCode } from './countries';
 import type { Site } from './sites';
 import TAKEOVER_CLIENTS from './takeoverClients.json';
 
@@ -15,7 +16,7 @@ const SCREENS = new Map(Object.entries(TAKEOVER_CLIENTS.screens as Record<string
  */
 export function isRealScreenMeasure(clientCode: string | undefined, width: number, height: number, tol = 5): boolean {
   if (!clientCode) return false;
-  return (SCREENS.get(key(clientCode)) ?? []).some((d) => {
+  return (SCREENS.get(key(splitCode(clientCode).base)) ?? []).some((d) => {
     const [w, h] = d.split('x').map(Number);
     return Math.abs(w - width) <= tol && Math.abs(h - height) <= tol;
   });

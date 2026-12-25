@@ -3,6 +3,7 @@
  * aparece el nombre de OTRO cliente de la red. Es solo una alerta: no impide descargar.
  * Los logos que son puro dibujo (sin letras legibles) no se pueden leer.
  */
+import { sameBrand } from './countries';
 import { isMallClient, type Client } from './naming';
 import type { QCIssue } from '../types';
 import { extractFrame } from './convert';
@@ -148,7 +149,7 @@ export function brandCheck(ocrText: string, selected: Client | undefined, client
   const mine = selected ? distinct(selected) : new Set<string>();
   const seen = new Set<string>();
   for (const c of clients) {
-    if (selected && (c.id === selected.id || c.code.toUpperCase() === selected.code.toUpperCase())) continue;
+    if (selected && (c.id === selected.id || sameBrand(c.code, selected.code))) continue;
     if ([...distinct(c)].some((w) => mine.has(w))) continue;
     const hit = phrasesOf(c, true).find((p) => found(text, compact, p));
     if (!hit) continue;
@@ -219,7 +220,7 @@ export function deliverySuspects(
     if (!w || !h || !selected.formats.length) continue;
     if (near(w, h, 1920, 1080) || near(w, h, 1080, 1920)) continue;
     if (selected.formats.some((f) => near(w, h, f.width, f.height))) continue;
-    const owners = clients.filter((c) => c.id !== selected.id && c.formats.some((f) => near(w, h, f.width, f.height)));
+    const owners = clients.filter((c) => c.id !== selected.id && !sameBrand(c.code, selected.code) && c.formats.some((f) => near(w, h, f.width, f.height)));
     // Una medida que tienen muchos clientes no dice de quién es.
     if (owners.length === 0 || owners.length > 3) continue;
     for (const c of owners) if (!get(c).measures.includes(`${w}×${h}`)) get(c).measures.push(`${w}×${h}`);

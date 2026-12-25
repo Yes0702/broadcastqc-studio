@@ -1,3 +1,5 @@
+import { COUNTRY_NAMES, SPLIT_BY_COUNTRY } from './countries';
+const norm1 = (x: string) => x.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().trim();
 // Estado de la red: lee el "Network Status Report" de Broadsign (PDF) o un CSV y arma el tablero.
 // Todo se procesa en el navegador; el último reporte se guarda en este equipo (IndexedDB).
 
@@ -158,7 +160,11 @@ export function folderInfo(folderLine: string): { site: string; country: string;
     client = s;
     break;
   }
-  return { site, country, client: (client || site).replace(/_+/g, ' ').trim(), path: segs.join(' › ') };
+  let name = (client || site).replace(/_+/g, ' ').trim();
+  // Clientes separados por país (KFC EC, KFC CL): igual que en el nombre de los artes.
+  const cc = Object.entries(COUNTRY_NAMES).find(([, n]) => norm1(n) === norm1(country))?.[0];
+  if (cc && cc !== 'CO' && SPLIT_BY_COUNTRY[name.toUpperCase()]?.includes(cc)) name = `${name.toUpperCase()} ${cc}`;
+  return { site, country, client: name, path: segs.join(' › ') };
 }
 
 const COUNTRY_CODE: Record<string, string> = { COL: 'COLOMBIA', CHI: 'CHILE', ECU: 'ECUADOR', PER: 'PERU', MEX: 'MEXICO', PAN: 'PANAMA', GUA: 'GUATEMALA' };

@@ -38,6 +38,8 @@ export interface Client {
   updatedAt: string;
   /** Países donde tiene pantallas (desde Broadsign). */
   countries?: string[];
+  /** Cliente dividido por país: CO, EC, CL… (KFC, KFC EC, KFC CL). */
+  country?: string;
 }
 
 export const HH = { width: 1920, height: 1080 };

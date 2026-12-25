@@ -1,4 +1,5 @@
 import { clientKey, norm, type Client, type ClientFormat } from './naming';
+import { COUNTRY_NAMES, SPLIT_BY_COUNTRY } from './countries';
 import NETWORK from './networkClients.json';
 import TAKEOVER_CLIENTS from './takeoverClients.json';
 import { isRealScreenMeasure, TAKEOVER_FORMATS } from './takeovers';
@@ -241,7 +242,48 @@ function initialClients(): Client[] {
   const list: Partial<Client>[] = SEED_CLIENTS.map((c) => ({ ...c, formats: c.formats.map((f) => ({ ...f })) }));
   mergeNetwork(list);
   addNetworkTakeovers(list);
+  splitByCountry(list);
   return list as Client[];
+}
+
+/**
+ * Separa por país los clientes de SPLIT_BY_COUNTRY: el de siempre queda para Colombia ("KFC") y se crean
+ * "KFC EC" y "KFC CL" con sus mismas reglas (fps, takeovers, HH/VV) y medidas. No se borra ninguna medida.
+ */
+function splitByCountry(list: Partial<Client>[]): boolean {
+  let changed = false;
+  for (const [code, others] of Object.entries(SPLIT_BY_COUNTRY)) {
+    const base = list.find((c) => c.code?.toUpperCase() === code);
+    if (!base) continue;
+    if (base.country !== 'CO') {
+      base.country = 'CO';
+      base.countries = ['Colombia'];
+      changed = true;
+    }
+    for (const cc of others) {
+      const newCode = `${code} ${cc}`;
+      if (list.some((c) => c.code?.toUpperCase() === newCode)) continue;
+      list.push({
+        id: `${code.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${cc.toLowerCase()}`,
+        name: `${base.name ?? code} ${COUNTRY_NAMES[cc]}`,
+        code: newCode,
+        country: cc,
+        countries: [COUNTRY_NAMES[cc]],
+        requiredFps: base.requiredFps,
+        fpsOnlyTakeover: base.fpsOnlyTakeover,
+        isMall: base.isMall,
+        durations: [...(base.durations ?? [])],
+        useHHVV: base.useHHVV ?? true,
+        formats: (base.formats ?? []).map((f) => ({ ...f, uses: 0 })),
+        campaigns: [],
+        notes: `${code} en ${COUNTRY_NAMES[cc]}: en el nombre del archivo va "${newCode}". ${base.notes ?? ''}`.trim(),
+        uses: 0,
+        updatedAt: now(),
+      });
+      changed = true;
+    }
+  }
+  return changed;
 }
 
 /** Sube este número al agregar clientes de ejemplo nuevos: se suman una sola vez a quien ya tenía la lista guardada. */
@@ -263,7 +305,7 @@ function toMeasuresOnly(c: Partial<Client> | undefined): boolean {
   return true;
 }
 
-const FIX_VERSION = 11;
+const FIX_VERSION = 12;
 
 /** Cliente mal escrito → cliente correcto. */
 const DUPLICATES: Record<string, string> = {
@@ -365,6 +407,8 @@ function applyFixes(list: Partial<Client>[]): boolean {
       changed = true;
     }
   }
+  // 12: KFC separado por país: KFC (Colombia), KFC EC (Ecuador) y KFC CL (Chile).
+  if (done < 12 && splitByCountry(list)) changed = true;
   localStorage.setItem(FIX_KEY, String(FIX_VERSION));
   return changed;
 }
@@ -404,6 +448,7 @@ export function loadClients(): Client[] {
       campaigns: c.campaigns ?? [],
       notes: c.notes ?? '',
       countries: c.countries,
+      country: c.country,
       uses: c.uses ?? 0,
       updatedAt: c.updatedAt ?? now(),
     }));
