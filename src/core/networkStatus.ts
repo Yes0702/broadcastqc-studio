@@ -163,7 +163,13 @@ export function folderInfo(folderLine: string): { site: string; country: string;
   let name = (client || site).replace(/_+/g, ' ').trim();
   // Clientes separados por país (KFC EC, KFC CL): igual que en el nombre de los artes.
   const cc = Object.entries(COUNTRY_NAMES).find(([, n]) => norm1(n) === norm1(country))?.[0];
-  const up = name.toUpperCase();
+  let up = name.toUpperCase();
+  // La carpeta ya trae el país escrito ("TENNIS ECUADOR", "JUAN VALDEZ ECUADOR"): se quita para ponerlo como código.
+  if (cc) {
+    const tail = ` ${norm1(COUNTRY_NAMES[cc])}`;
+    const bare = norm1(up).endsWith(tail) ? norm1(up).slice(0, -tail.length) : '';
+    if (bare && (SPLIT_BY_COUNTRY[bare] || SPLIT_ALIASES[bare])) up = bare;
+  }
   const splitCodeOf = SPLIT_BY_COUNTRY[up] ? up : SPLIT_ALIASES[up];
   if (cc && cc !== 'CO' && splitCodeOf && SPLIT_BY_COUNTRY[splitCodeOf].includes(cc)) name = `${up} ${cc}`;
   else if (cc === 'CO' && splitCodeOf && COLOMBIA_CODE[splitCodeOf]) name = `${up} ${COLOMBIA_CODE[splitCodeOf]}`;
