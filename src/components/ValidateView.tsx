@@ -79,6 +79,8 @@ export function ValidateView() {
   /** Fotogramas con que salen los videos corregidos (29.97 por defecto). */
   const [fpsChoice, setFpsChoice] = useState('auto');
   const [fixingAll, setFixingAll] = useState(false);
+  /** Avance de "Corregir todo": cuántos de la tanda ya terminaron. */
+  const [batch, setBatch] = useState<string[] | null>(null);
   const thresholds = useStore((s) => s.thresholds);
   const queue = useRef<Promise<unknown>>(Promise.resolve());
   const ocrQueue = useRef<Promise<unknown>>(Promise.resolve());
@@ -297,10 +299,13 @@ export function ValidateView() {
   const toFix = rows.filter((r) => r.info?.kind === 'video' && !r.fixed && !r.fixing && issuesOf(r).some((i) => i.fixable && i.severity !== 'info'));
   const fixAll = async () => {
     setFixingAll(true);
+    const list = [...toFix];
+    setBatch(list.map((x) => x.id));
     try {
-      for (const r of toFix) await fixVideo(r);
+      for (const r of list) await fixVideo(r);
     } finally {
       setFixingAll(false);
+      setBatch(null);
     }
   };
 
@@ -477,6 +482,37 @@ export function ValidateView() {
                   }}
                 />
               )}
+            {/* Contadores: cuántas piezas hay y cuántas faltan por corregir. */}
+            {(() => {
+              const needs = (x: Row) => x.info?.kind === 'video' && !x.fixed && issuesOf(x).some((i) => i.fixable && i.severity !== 'info');
+              const fixedN = rows.filter((x) => x.fixed).length;
+              const pending = rows.filter((x) => needs(x) || !!x.fixing).length;
+              const reviewing = rows.filter((x) => x.loading || x.analyzing).length;
+              const box = (label: string, value: number, tone: string) => (
+                <div className={`rounded-xl border px-3 py-2 text-center ${tone}`}>
+                  <p className="text-[10px] font-semibold uppercase tracking-wide opacity-80">{label}</p>
+                  <p className="font-mono text-xl font-bold leading-tight">{value}</p>
+                </div>
+              );
+              return (
+                <div className="self-end sm:pl-4">
+                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                    {box('Artes', rows.length, 'border-white/10 bg-ink-900/60 text-slate-100')}
+                    {box('Corregidos', fixedN, 'border-emerald-400/30 bg-emerald-500/10 text-emerald-300')}
+                    {box('Faltan por corregir', pending, pending ? 'border-amber-400/40 bg-amber-500/10 text-amber-300' : 'border-white/10 bg-ink-900/60 text-slate-400')}
+                    {box('En revisión', reviewing, reviewing ? 'border-cyan-400/30 bg-cyan-500/10 text-cyan-200' : 'border-white/10 bg-ink-900/60 text-slate-400')}
+                  </div>
+                  {batch && (() => {
+                    const done = rows.filter((x) => batch.includes(x.id) && x.fixed).length;
+                    return (
+                      <div className="mt-2">
+                        <ProgressBar value={batch.length ? done / batch.length : 0} label={`Corregidos ${done} de ${batch.length} · faltan ${batch.length - done}`} />
+                      </div>
+                    );
+                  })()}
+                </div>
+              );
+            })()}
             </div>
             {zipPct !== null && <ProgressBar value={zipPct / 100} label={`Empaquetando… ${zipPct.toFixed(0)}%`} />}
             <div className="space-y-2">
